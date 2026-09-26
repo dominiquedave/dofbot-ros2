@@ -1,0 +1,72 @@
+# DOFBOT lab notes
+
+## 2026-09-26 — Phase 1: laptop <-> Pi ROS 2 link (Wi-Fi)
+
+Setup: laptop osrf/ros:jazzy-desktop, Pi 5 ros:jazzy-ros-base, both `--network host`,
+ROS_DOMAIN_ID=42, default RMW (Fast DDS, multicast discovery). Router SpectrumSetup-2A, 5 GHz ch 44.
+Laptop link -71 dBm / 206 Mbit/s; Pi link signal 69/100, 540 Mbit/s.
+
+/chatter pub/sub works in both directions. Multicast discovery works on this router, so Zenoh isn't needed.
+
+Round trip laptop -> Pi -> laptop, 20 Hz for 30 s (`src/latency/rtt_ping.py` + `rtt_echo.py`):
+
+| Layer        | min | median | mean | p95  | p99  | max   | loss        |
+|--------------|-----|--------|------|------|------|-------|-------------|
+| ROS 2 (DDS)  | 2.7 | 7.7    | 9.5  | 15.6 | 52.8 | 119.9 | 5/600 (0.8%)|
+| ICMP ping    | 2.4 | —      | 7.8  | —    | —    | 67.6  | 0/600       |
+
+- 2 of 595 ROS round trips were over 100 ms (Wi-Fi spikes, as the plan predicted).
+- ICMP lost nothing, so the 5 ROS losses are most likely pings published before
+  discovery finished matching the nodes (5 pings at 20 Hz = the first 250 ms). Not yet confirmed.
+- DDS adds only about 2 ms over raw ICMP on average; the Wi-Fi hop dominates.
+
+Watchdog implication: p99 is about 53 ms but single spikes reach about 120 ms. A timeout
+under about 150 ms would cause false stops. Candidate: 300 ms (2.5x the worst observed).
+Re-measure over the USB-C Ethernet cable if one is bought.
+
+## 2026-09-26 — Phase 2: Pi arm driver + RViz (dry run verified; live run pending)
+
+Built:
+- Pi `src/dofbot_hw` (`arm_driver`): the only I2C owner. One thread sends the newest accepted
+  command, otherwise reads one servo per 30 ms pass (every joint refreshes at ~5 Hz;
+  /joint_states is published at 10 Hz). Register map from ~/robot/dofbot-tracker/nodes/dofbot_lib.py.
+- Safety (all on the Pi, `safety.py`, 7 unit tests): clamp to `config/arm_driver.yaml` limits,
+  reject steps > 20 deg from the *measured* position, 60 deg/s speed cap (min 300 ms per move),
+  20 Hz rate limit, 300 ms watchdog, latching /estop (holds at measured position).
+- Laptop `src/dofbot_description`: Yahboom URDF + meshes (mesh paths repointed),
+  `ros2 launch dofbot_description display.launch.py` (add `gui:=true` for sliders without the Pi).
+- Convention (Yahboom's dofbot_server.cpp): URDF rad = (servo deg - 90) * pi/180. Home pose
+  (all servos 90) puts link5 straight up at z = 0.457 m, confirmed by TF.
+- Launchers: Pi `./run-arm.sh [--live]` (named container, so a second driver is refused; --live
+  stops YahboomArm; pauses the OLED daemon), `tools/jog.py`, `tools/sweep.py` on the laptop.
+
+Dry-run results (driver reads the real arm, logs writes):
+- joint1 +10 accepted (300 ms move); joint2 +60 rejected ("step 59.5 > 20"); e-stop latched, held,
+  ignored the next command, cleared.
+- Network drop (Pi drops UDP from the laptop for 3 s mid-sweep, `iptables`): watchdog tripped
+  ~300 ms after the last command, no targets during the outage.
+
+Bugs found and fixed:
+1. `timeout` killed only the docker client; `bash` as container PID 1 ignores SIGTERM, so a driver
+   container lived on. Two drivers reading I2C returned each other's replies (nonsense joint angles).
+   Fix: `--init` on every container, and a fixed `arm_driver` container name.
+2. Reliable QoS on /joint_commands queued the commands sent during the outage and delivered them in a
+   burst on reconnect, so a 3 s old target was executed. Fix: best-effort subscription (sensor-data
+   QoS). The retest resumed on the *current* target. /estop stays reliable on purpose.
+
+Open decision: after a watchdog trip, the arm resumes as soon as commands return (each still
+step- and speed-limited). The alternative is requiring an explicit re-arm. Decide before Phase 4
+streams real IK targets.
+
+## 2026-09-26 — Phase 2 live run: DONE
+
+- `YahboomArm.pyc` ignores SIGTERM and SIGINT; only SIGKILL stops it. `run-arm.sh --live` now escalates
+  TERM -> INT -> KILL and refuses to start if it survives. (Copies of the Pi scripts: `pi/`.)
+- Base +10 deg: readback 99.3 vs target 99.8 (half a degree, readback resolution). RViz link1 yaw
+  9.327 deg, so the model tracks the real arm. Back to home: 89.7.
+- "Done when" test: base +15 deg sweep at 3 deg/s, Pi drops laptop UDP for 2 s mid-sweep.
+  Cut at .84 -> watchdog .06 (220 ms) -> held at 94.3 deg for the entire outage -> reconnect ->
+  caught up to the live target (94.3 -> 102.3 in ~400 ms, speed-capped) -> finished at 104.4
+  (target 104.8) and held. Returned home to 90.2.
+- The live driver was stopped afterwards. YahboomArm and the OLED daemon are off until
+  `bash ~/Docker_Ros.sh` runs on the Pi.

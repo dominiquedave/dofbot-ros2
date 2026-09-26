@@ -1,0 +1,12 @@
+# colcon output
+build/
+install/
+log/
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+# Yahboom vendor copy: 655 MB of their files, re-copyable from the Pi (see yahboom/README.md)
+yahboom/*
+!yahboom/README.md
+!yahboom/COLCON_IGNORE

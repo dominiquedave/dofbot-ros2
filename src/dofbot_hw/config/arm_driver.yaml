@@ -1,0 +1,13 @@
+# Safety limits for the Pi arm driver. Servo degrees; order is servo 1..6
+# (base, shoulder, elbow, wrist pitch, wrist roll, gripper).
+arm_driver:
+  ros__parameters:
+    dry_run: true
+    lower_deg: [5.0, 5.0, 5.0, 5.0, 5.0, 30.0]
+    upper_deg: [175.0, 175.0, 175.0, 175.0, 265.0, 180.0]
+    max_step_deg: 20.0
+    max_speed_deg_s: 60.0
+    min_move_ms: 300
+    max_rate_hz: 20.0
+    watchdog_s: 0.3        # Phase 1 Wi-Fi: p99 53 ms, max 120 ms
+    publish_hz: 10.0

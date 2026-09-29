@@ -2,7 +2,12 @@
 
   sub /image_raw/compressed             sensor_msgs/CompressedImage   best effort, depth 1
   pub /detections                       vision_msgs/Detection2DArray  class, score, pixel box
-  pub /detections/image/compressed      sensor_msgs/CompressedImage   boxes drawn (publish_image)
+  pub /detections/image                 sensor_msgs/Image             boxes drawn (publish_image), laptop-local
+  pub /detections/image/compressed      sensor_msgs/CompressedImage   same, JPEG (for viewers across Wi-Fi)
+
+rqt_image_view only offers a topic's compressed transport when the raw base topic exists; with
+only /detections/image/compressed it subscribed to it as a raw Image and showed nothing. Each
+image is built only while it has a subscriber, so an unwatched detector does no image work.
 
 Outputs keep the camera's header, so stamp = capture time on the Pi and "now - stamp" is the
 full capture -> detection latency. Depth 1 + best effort: while the GPU is busy, stale frames are
@@ -16,7 +21,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import CompressedImage
+from sensor_msgs.msg import CompressedImage, Image
 from vision_msgs.msg import Detection2DArray
 
 from .detections import to_detection_array
@@ -33,6 +38,7 @@ class YoloDetector(Node):
         self.model = YOLO(p["model"])
         self.model(np.zeros((480, 640, 3), np.uint8), device=p["device"], imgsz=p["imgsz"], verbose=False)  # warm-up
         self.det_pub = self.create_publisher(Detection2DArray, "/detections", 10)
+        self.raw_pub = self.create_publisher(Image, "/detections/image", 1)
         self.img_pub = self.create_publisher(CompressedImage, "/detections/image/compressed", 1)
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.create_subscription(CompressedImage, "/image_raw/compressed", self.on_image, qos)
@@ -50,10 +56,18 @@ class YoloDetector(Node):
         b = r.boxes
         self.det_pub.publish(to_detection_array(
             msg.header, b.xyxy.tolist(), b.conf.tolist(), b.cls.tolist(), r.names))
-        if self.p["publish_image"]:
-            ok, jpg = cv2.imencode(".jpg", r.plot(), [cv2.IMWRITE_JPEG_QUALITY, self.p["jpeg_quality"]])
-            if ok:
-                self.img_pub.publish(CompressedImage(header=msg.header, format="jpeg", data=jpg.tobytes()))
+        want_raw = self.raw_pub.get_subscription_count() > 0
+        want_jpg = self.img_pub.get_subscription_count() > 0
+        if self.p["publish_image"] and (want_raw or want_jpg):
+            drawn = r.plot()
+            if want_raw:
+                h, w = drawn.shape[:2]
+                self.raw_pub.publish(Image(header=msg.header, height=h, width=w, encoding="bgr8",
+                                           step=3 * w, data=drawn.tobytes()))
+            if want_jpg:
+                ok, jpg = cv2.imencode(".jpg", drawn, [cv2.IMWRITE_JPEG_QUALITY, self.p["jpeg_quality"]])
+                if ok:
+                    self.img_pub.publish(CompressedImage(header=msg.header, format="jpeg", data=jpg.tobytes()))
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         self.latency_ms.append(1000 * (time.time() - stamp))
         self.n += 1

@@ -43,4 +43,4 @@ note "Camera up. Starting YOLO on the GPU…"
 # the container, and --init takes the detector down with it.
 "$WS/ros-laptop.sh" "ros2 run dofbot_perception yolo_detector --ros-args \
   --params-file src/dofbot_perception/config/yolo.yaml & \
-  exec ros2 run rqt_image_view rqt_image_view /detections/image/compressed"
+  exec ros2 run rqt_image_view rqt_image_view /detections/image"

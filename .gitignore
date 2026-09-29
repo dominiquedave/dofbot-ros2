@@ -10,3 +10,5 @@ __pycache__/
 yahboom/*
 !yahboom/README.md
 !yahboom/COLCON_IGNORE
+# Model weights (downloaded on first run, re-downloadable)
+models/

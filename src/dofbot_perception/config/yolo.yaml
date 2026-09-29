@@ -1,0 +1,9 @@
+yolo_detector:
+  ros__parameters:
+    model: /ws/models/yolo11n.pt   # downloaded here on first run
+    device: "0"                    # "0" = RTX 3070 Ti, "cpu" for comparison
+    conf: 0.4
+    imgsz: 640
+    publish_image: true            # boxes drawn, for rqt_image_view
+    jpeg_quality: 80
+    stats_period_s: 5.0

@@ -16,18 +16,9 @@ for arg in "$@"; do
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-if [ "$DRY" = false ]; then
-  # YahboomArm ignores SIGTERM (seen 2026-09-26), so escalate and then VERIFY it is gone.
-  for sig in TERM INT KILL; do
-    docker exec dofbot pgrep -f YahboomArm.pyc >/dev/null 2>&1 || break
-    echo "Stopping YahboomArm with SIG$sig (bash ~/Docker_Ros.sh brings it back)..."
-    docker exec dofbot pkill -$sig -f YahboomArm.pyc || true
-    sleep 2
-  done
-  if docker exec dofbot pgrep -f YahboomArm.pyc >/dev/null 2>&1; then
-    echo "REFUSING --live: YahboomArm is still running and would fight this driver on I2C." >&2
-    exit 1
-  fi
+if [ "$DRY" = false ] && ! ./stop-yahboom.sh; then
+  echo "REFUSING --live: YahboomArm would fight this driver on I2C." >&2
+  exit 1
 fi
 # oled_daemon polls servo positions every 3 s; its reads can interleave with ours on I2C.
 docker exec dofbot pkill -f "oled_daemon|Arm/oled.py" 2>/dev/null && \

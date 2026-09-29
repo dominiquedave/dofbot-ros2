@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>dofbot_perception</name>
+  <version>0.1.0</version>
+  <description>Laptop-side DOFBOT perception on the GPU: YOLO detections from the Pi camera.</description>
+  <maintainer email="davedominique024@gmail.com">ddominique</maintainer>
+  <license>MIT</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>vision_msgs</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

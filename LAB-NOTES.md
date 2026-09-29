@@ -96,3 +96,44 @@ Dry run on the real Pi (laptop UDP dropped with `iptables`, sweeps of joint1):
   The arm never caught up to the target it missed.
 - Test gotcha: `ros2 topic pub --once` can exit before discovery completes, so its message never arrives.
   Use the tools (they wait for a subscriber) for tests.
+
+## 2026-09-29 — Phase 3: camera on the Pi, YOLO on the laptop GPU: DONE
+
+Camera: Microdia/Sonix USB 2.0 (0c45:6340), raw YUYV only (no MJPEG). `dofbot_camera` = v4l2_camera
+(640x480, rgb8) + compressed transport (JPEG q80), launched by `pi/run-camera.sh`.
+- **YahboomArm.pyc holds /dev/video0 open** ("Device or resource busy"), not only I2C. Its stop logic moved
+  to `pi/stop-yahboom.sh`, used by both run-arm.sh --live and run-camera.sh.
+- **The camera drops off USB when the arm moves** (disconnect at the end of the wrist sweep into the look-at pose;
+  `throttled=0x0`, so a cable tug, not power). It re-enumerated as /dev/video1, so run-camera.sh now finds it by
+  `/dev/v4l/by-id/` and maps it to /dev/video0 inside the container. TODO: add cable slack across the wrist.
+- **The camera does 14.8 fps, not the 30 it advertises**: v4l2-ctl direct, bright scene, 320x240 and 640x480,
+  every power-line/backlight/dynamic-framerate setting all gave exactly 14.79 fps. Hardware limit. (ROS measures 16-17.)
+
+Pose: Yahboom's vision pose [90, 135, 20, 25, 90] driven with sweep.py (one joint at a time, 10 deg/s, live):
+readback [90.2, 134.8, 20.1, 25.3, 89.8]. In this pose the camera looks level across the room, not down at the mat.
+
+Wi-Fi link (`tools/cam_stats.py`, 30 s each, ~30 KiB/frame = 4 Mbit/s). Clock offset Pi - laptop = +4.2 ms
+(+/- 1.5, one persistent ssh session; a fresh ssh per sample had 2.4 s RTT and was useless). Latency below
+is laptop receive - Pi capture stamp, NOT offset-corrected (add ~4 ms):
+
+| QoS | fps | worst gap | median | p95 | max |
+|---|---|---|---|---|---|
+| reliable | 16.0 | 244 ms | 11.4 | 21.6 | 181 ms |
+| best effort | 16.7 | 88 ms | 11.0 | 13.5 | 39 ms |
+
+Reliable retransmits a lost fragment and holds every later frame behind it; best effort drops the stale frame.
+Perception subscribes best effort, depth 1.
+
+YOLO11n (Ultralytics 8.4, same frame, imgsz 640, `tools/bench_yolo.py`; same detections on all three):
+
+| Device | median | rate |
+|---|---|---|
+| Pi 5 CPU (throwaway container, torch CPU) | 309 ms | 3.2 fps |
+| Laptop i7-12800H CPU | 31.8 ms | 31.5 fps |
+| Laptop RTX 3070 Ti | 3.6 ms | 276 fps (86x the Pi) |
+
+Live (`dofbot_perception/yolo_detector`, GPU): keeps up with every frame (16-17 fps, the camera is the limit),
+inference 8.5 ms in the node (pre/post-processing plus the GPU idling between frames 60 ms apart),
+**capture -> detection median 26 ms, p95 30-40 ms (~30 ms end to end with the clock offset)**.
+Seen: banana 0.62, the figurine as "dog 0.47" (not a COCO class: unit 9 retraining).
+One click: "DOFBOT Vision" (`vision.sh`): camera + detector + rqt_image_view, stops the camera on close.

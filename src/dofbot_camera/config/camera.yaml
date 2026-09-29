@@ -1,0 +1,10 @@
+# DOFBOT USB camera (Microdia 0c45:6340). It only offers raw YUYV (no MJPEG), so the Pi
+# JPEG-encodes every frame for the laptop. 640x480 @ 30 fps is its best mode.
+v4l2_camera:
+  ros__parameters:
+    video_device: /dev/video0
+    pixel_format: YUYV
+    image_size: [640, 480]
+    output_encoding: rgb8
+    camera_frame_id: camera_link
+    image_raw.compressed.jpeg_quality: 80   # Wi-Fi bytes vs. detail; see LAB-NOTES Phase 3

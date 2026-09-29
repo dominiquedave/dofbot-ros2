@@ -25,8 +25,8 @@ on the laptop+Pi split, not as loose scripts or vendor notebooks. The vendor mat
 |---|---|---|---|
 | `dofbot_hw` | Pi | ✅ Phase 2 | `Arm_Lib`, `YahboomArm.pyc` servo I/O |
 | `dofbot_description` | laptop | ✅ (no gripper yet) | `dofbot_info/urdf` |
-| `dofbot_camera` | Pi | Phase 3 | the `cv2.VideoCapture` in every notebook |
-| `dofbot_perception` | laptop (GPU) | Phase 3-4 | HSV color ID, the perspective/"calibration square" trick, YOLOv4-tiny garbage sorting |
+| `dofbot_camera` | Pi | ✅ Phase 3 | the `cv2.VideoCapture` in every notebook |
+| `dofbot_perception` | laptop (GPU) | ✅ YOLO (Phase 3); color, calibration next | HSV color ID, the perspective/"calibration square" trick, YOLOv4-tiny garbage sorting |
 | `dofbot_kinematics` | laptop | Phase 4 | `libdofbot_kinemarics.so` (closed, aarch64-only, z forced to 0.01, roll = f(reach)) |
 | `dofbot_moveit_config` | laptop | Phase 5 | `dofbot_config` (MoveIt 1) |
 | `dofbot_gazebo` | laptop | Phase 5-6 | nothing (Yahboom has no simulation) |
@@ -60,7 +60,7 @@ on the laptop+Pi split, not as loose scripts or vendor notebooks. The vendor mat
 
 ## Next concrete steps
 
-1. **Phase 3, `dofbot_camera`** (Pi): USB camera → `/image_raw/compressed` at 640×480, JPEG quality as a
-   parameter. Laptop: view it in `rqt_image_view`, measure frame rate and latency over Wi-Fi.
+1. ~~**Phase 3**~~ done 2026-09-29: camera 16 fps, YOLO on GPU, ~30 ms capture -> detection (LAB-NOTES).
+   Fix first: cable slack across the wrist (the camera dropped off USB when the arm moved).
 2. **Unit 6**: HSV color detection on the laptop, and the ROS1 color tracker rebuilt on top of it.
 3. **Unit 3**: `dofbot_kinematics` with tests, in parallel (no hardware needed).

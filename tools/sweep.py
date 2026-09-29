@@ -12,6 +12,7 @@ import time
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
+from std_srvs.srv import Trigger
 
 RATE_HZ = 10.0
 
@@ -33,6 +34,7 @@ def main():
     else:
         sys.exit("no /joint_states or no arm_driver subscriber: is run-arm.sh running?")
 
+    arm(node)
     start = state[joint]
     step = math.radians(speed / RATE_HZ) * (1 if total >= 0 else -1)
     n = int(abs(total) / (speed / RATE_HZ))
@@ -44,6 +46,17 @@ def main():
         time.sleep(max(0.0, t0 + i / RATE_HZ - time.monotonic()))
     print("sweep done")
     rclpy.shutdown()
+
+
+def arm(node):
+    """Running this tool is a person choosing to move the arm, which is what a re-arm means."""
+    cli = node.create_client(Trigger, "/arm_enable")
+    if not cli.wait_for_service(timeout_sec=3.0):
+        sys.exit("no /arm_enable service: is run-arm.sh running on the Pi?")
+    fut = cli.call_async(Trigger.Request())
+    rclpy.spin_until_future_complete(node, fut, timeout_sec=3.0)
+    if fut.result() is None or not fut.result().success:
+        sys.exit(f"re-arm refused: {fut.result().message if fut.result() else 'no reply'}")
 
 
 if __name__ == "__main__":

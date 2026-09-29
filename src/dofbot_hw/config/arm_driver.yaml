@@ -10,4 +10,5 @@ arm_driver:
     min_move_ms: 300
     max_rate_hz: 20.0
     watchdog_s: 0.3        # Phase 1 Wi-Fi: p99 53 ms, max 120 ms
+    rearm_after_s: 2.0     # longer silences (and start-up) need /arm_enable
     publish_hz: 10.0

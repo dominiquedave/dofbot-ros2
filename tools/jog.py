@@ -14,6 +14,7 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
 
 JOINTS = ("joint1", "joint2", "joint3", "joint4", "joint5", "gripper")
 
@@ -44,11 +45,23 @@ def main():
 
     pub = node.create_publisher(JointState, "/joint_commands", 10)
     wait_for_subscriber(node, pub)
+    arm(node)
     target = state[joint] + math.radians(delta)
     pub.publish(JointState(name=[joint], position=[target]))
     now_deg, target_deg = math.degrees(state[joint]) + 90, math.degrees(target) + 90
     print(f"{joint}: {now_deg:.1f} -> {target_deg:.1f} servo deg")
     finish(node)
+
+
+def arm(node):
+    """Running this tool is a person choosing to move the arm, which is what a re-arm means."""
+    cli = node.create_client(Trigger, "/arm_enable")
+    if not cli.wait_for_service(timeout_sec=3.0):
+        sys.exit("no /arm_enable service: is run-arm.sh running on the Pi?")
+    fut = cli.call_async(Trigger.Request())
+    rclpy.spin_until_future_complete(node, fut, timeout_sec=3.0)
+    if fut.result() is None or not fut.result().success:
+        sys.exit(f"re-arm refused: {fut.result().message if fut.result() else 'no reply'}")
 
 
 def wait_for_subscriber(node, pub):

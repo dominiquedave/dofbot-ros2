@@ -4,32 +4,38 @@ from dofbot_hw.servo_bus import deg_to_raw, raw_to_deg, deg_to_rad, rad_to_deg
 HOME = {sid: 90.0 for sid in range(1, 7)}
 
 
-def test_small_step_accepted_with_speed_limited_time():
+def armed_filter(now=0.0):
     f = SafetyFilter(SafetyConfig())
+    f.rearm(now)
+    return f
+
+
+def test_small_step_accepted_with_speed_limited_time():
+    f = armed_filter()
     moves, reason = f.check({1: 100.0}, 0.0, HOME, {})
     assert reason == "ok" and moves == {1: (100.0, 300)}   # 10 deg at 60 deg/s = 167 ms -> min 300
 
 
 def test_big_jump_rejected():
-    f = SafetyFilter(SafetyConfig())
+    f = armed_filter()
     moves, reason = f.check({2: 150.0}, 0.0, HOME, {})
     assert moves is None and "step" in reason
 
 
 def test_clamped_before_step_check():
-    f = SafetyFilter(SafetyConfig())
+    f = armed_filter()
     moves, _ = f.check({1: 0.0}, 0.0, {1: 10.0}, {})
     assert moves[1][0] == 5.0                               # clamped to lower limit
 
 
 def test_unknown_position_refuses():
-    f = SafetyFilter(SafetyConfig())
+    f = armed_filter()
     moves, reason = f.check({3: 90.0}, 0.0, {}, {})
     assert moves is None and "unknown" in reason
 
 
 def test_rate_limit_and_estop():
-    f = SafetyFilter(SafetyConfig())
+    f = armed_filter()
     assert f.check({1: 91.0}, 0.00, HOME, {})[0]
     assert f.check({1: 92.0}, 0.01, HOME, {})[1] == "rate limit"
     f.estopped = True
@@ -37,7 +43,7 @@ def test_rate_limit_and_estop():
 
 
 def test_watchdog_fires_once_per_silence():
-    f = SafetyFilter(SafetyConfig())
+    f = armed_filter()
     assert not f.watchdog_expired(10.0)                     # never commanded
     f.check({1: 91.0}, 0.0, HOME, {})
     assert not f.watchdog_expired(0.2)
@@ -45,6 +51,51 @@ def test_watchdog_fires_once_per_silence():
     assert not f.watchdog_expired(0.5)                      # already tripped
     f.check({1: 92.0}, 1.0, HOME, {})
     assert f.watchdog_expired(1.4)
+
+
+def test_starts_disarmed():
+    f = SafetyFilter(SafetyConfig())
+    moves, reason = f.check({1: 91.0}, 0.0, HOME, {})
+    assert moves is None and "arm_enable" in reason
+
+
+def test_short_outage_resumes_on_its_own():
+    f = armed_filter()
+    f.check({1: 91.0}, 0.0, HOME, {})
+    assert f.watchdog_expired(0.35)                         # holding
+    assert not f.disarm_expired(1.9)
+    assert f.check({1: 92.0}, 1.9, HOME, {})[1] == "ok"     # 1.9 s drop: no re-arm needed
+
+
+def test_long_outage_needs_rearm():
+    f = armed_filter()
+    f.check({1: 91.0}, 0.0, HOME, {})
+    assert f.disarm_expired(2.1)
+    assert not f.disarm_expired(2.2)                        # fires once
+    moves, reason = f.check({1: 92.0}, 2.5, HOME, {})
+    assert moves is None and "arm_enable" in reason
+    assert f.rearm(10.0) == (True, "armed")                 # a person re-arms much later...
+    assert f.check({1: 92.0}, 10.5, HOME, {})[1] == "ok"    # ...and the silence clock restarted
+
+
+def test_long_outage_caught_even_if_timer_never_ran():
+    f = armed_filter()
+    f.check({1: 91.0}, 0.0, HOME, {})
+    assert "arm_enable" in f.check({1: 92.0}, 3.0, HOME, {})[1]
+
+
+def test_rejected_commands_still_prove_the_link_is_up():
+    f = armed_filter()
+    f.check({1: 91.0}, 0.0, HOME, {})
+    for t in (0.5, 1.0, 1.5, 2.0, 2.5):                     # stream alive, every target too far
+        assert "step" in f.check({1: 150.0}, t, HOME, {})[1]
+    assert f.check({1: 92.0}, 3.0, HOME, {})[1] == "ok"
+
+
+def test_rearm_refused_while_estopped():
+    f = armed_filter()
+    f.estopped = True
+    assert f.rearm(1.0)[0] is False
 
 
 def test_conversions_round_trip_and_match_vendor():

@@ -15,6 +15,7 @@ class SafetyConfig:
     min_move_ms: int = 300
     max_rate_hz: float = 20.0      # commands arriving faster than this are dropped
     watchdog_s: float = 0.3        # Phase 1: Wi-Fi p99 53 ms, max 120 ms
+    rearm_after_s: float = 2.0     # silences longer than this need an explicit re-arm
 
 
 class SafetyFilter:
@@ -23,6 +24,27 @@ class SafetyFilter:
         self.estopped = False
         self.last_accept_t = None
         self.watchdog_tripped = True   # nothing is streaming at start-up
+        self.last_rx_t = None          # last command received, accepted or not
+        self.armed = False             # start-up counts as a long silence
+
+    def rearm(self, now):
+        """A person asked to move. Starts a fresh silence clock so the next command is in time."""
+        if self.estopped:
+            return False, "e-stop latched: clear it first"
+        self.armed = True
+        self.last_rx_t = now
+        return True, "armed"
+
+    def disarm_expired(self, now):
+        """True exactly once: the moment a silence outlasts rearm_after_s.
+
+        Short drops (Wi-Fi jitter) resume on their own. After a long one the laptop may
+        be chasing a goal nobody watched it pick, so a person has to re-arm.
+        """
+        if self.armed and self.last_rx_t is not None and now - self.last_rx_t > self.cfg.rearm_after_s:
+            self.armed = False
+            return True
+        return False
 
     def check(self, targets, now, measured, last_target):
         """Validate one command.
@@ -34,6 +56,10 @@ class SafetyFilter:
         """
         if self.estopped:
             return None, "e-stop latched"
+        self.disarm_expired(now)       # don't rely on the driver's timer having run yet
+        self.last_rx_t = now
+        if not self.armed:
+            return None, "disarmed after a long silence: call /arm_enable"
         if self.last_accept_t is not None and now - self.last_accept_t < 1.0 / self.cfg.max_rate_hz:
             return None, "rate limit"
         moves = {}

@@ -54,7 +54,7 @@ Bugs found and fixed:
    burst on reconnect, so a 3 s old target was executed. Fix: best-effort subscription (sensor-data
    QoS). The retest resumed on the *current* target. /estop stays reliable on purpose.
 
-Open decision: after a watchdog trip, the arm resumes as soon as commands return (each still
+Decided 2026-09-29 (see below): after a watchdog trip, the arm resumes as soon as commands return (each still
 step- and speed-limited). The alternative is requiring an explicit re-arm. Decide before Phase 4
 streams real IK targets.
 
@@ -70,3 +70,29 @@ streams real IK targets.
   (target 104.8) and held. Returned home to 90.2.
 - The live driver was stopped afterwards. YahboomArm and the OLED daemon are off until
   `bash ~/Docker_Ros.sh` runs on the Pi.
+
+## 2026-09-29 — Watchdog re-arm rule
+
+Decision: a silence of up to 2 s (`rearm_after_s`) resumes on its own; anything longer, and start-up,
+leaves the driver DISARMED until someone calls `/arm_enable` (std_srvs/Trigger). A short drop is Wi-Fi
+jitter and the target has barely moved; after a long one the laptop may be chasing a goal nobody saw it
+pick (Phase 4 IK stream).
+
+- The silence clock counts every command *received*, accepted or not, so a live stream whose targets are
+  all rejected (step limit) doesn't count as an outage. The watchdog hold still uses *accepted* commands.
+- `rearm()` restarts the silence clock, so the command right after it is always in time. It is refused while
+  the e-stop is latched.
+- `jog.py` and `sweep.py` call `/arm_enable` first: a person running them *is* the re-arm. Automated nodes
+  must never call it.
+- 13 unit tests (6 new), pass on laptop and Pi.
+
+Dry run on the real Pi (laptop UDP dropped with `iptables`, sweeps of joint1):
+- Fresh driver, then `jog.py joint1 5`: armed, accepted; 2 s later "DISARMED" logged (a single jog then
+  silence behaves the same as a drop, which is why the tools re-arm every time).
+- 1 s drop mid-sweep: watchdog hold at +330 ms, stream resumed with no re-arm. One "rate limit" reject
+  on reconnect (two queued packets arriving together), harmless.
+- 3 s drop mid-sweep (19 deg at 0.8 deg/s): last move 96.1 deg at .585, hold at .891, DISARMED at 45.591,
+  link back at 46.63, and every command after that was rejected ("call /arm_enable") until the sweep ended.
+  The arm never caught up to the target it missed.
+- Test gotcha: `ros2 topic pub --once` can exit before discovery completes, so its message never arrives.
+  Use the tools (they wait for a subscriber) for tests.

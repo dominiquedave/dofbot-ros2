@@ -2,6 +2,7 @@
 
   sub /joint_commands  sensor_msgs/JointState  names from {joint1..joint5, gripper}, radians
   sub /estop           std_msgs/Bool           true latches a stop-and-hold, false clears it
+  srv /arm_enable      std_srvs/Trigger        re-arm after start-up or a silence > rearm_after_s
   pub /joint_states    sensor_msgs/JointState  servo readback, radians (URDF convention)
 
 One hardware thread owns the I2C bus: it sends the newest accepted command, and
@@ -16,6 +17,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
 
 from .safety import SafetyConfig, SafetyFilter
 from .servo_bus import JOINT_NAMES, NAME_TO_ID, SERVO_IDS, ServoBus, deg_to_rad, rad_to_deg
@@ -37,6 +39,7 @@ class ArmDriver(Node):
             min_move_ms=self.declare_parameter("min_move_ms", d.min_move_ms).value,
             max_rate_hz=self.declare_parameter("max_rate_hz", d.max_rate_hz).value,
             watchdog_s=self.declare_parameter("watchdog_s", d.watchdog_s).value,
+            rearm_after_s=self.declare_parameter("rearm_after_s", d.rearm_after_s).value,
         )
         publish_hz = self.declare_parameter("publish_hz", 10.0).value
         self.safety = SafetyFilter(cfg)
@@ -54,6 +57,7 @@ class ArmDriver(Node):
         # them in a burst on reconnect, so the arm acted on targets from seconds earlier.
         self.create_subscription(JointState, "/joint_commands", self.on_command, qos_profile_sensor_data)
         self.create_subscription(Bool, "/estop", self.on_estop, 10)
+        self.create_service(Trigger, "/arm_enable", self.on_arm_enable)
         self.create_timer(1.0 / publish_hz, self.publish_state)
         self.create_timer(0.05, self.check_watchdog)
 
@@ -62,7 +66,9 @@ class ArmDriver(Node):
         self.hw.start()
         mode = "DRY RUN (servo writes are logged, not sent)" if self.dry_run else "LIVE (servos will move)"
         self.get_logger().info(f"arm_driver up: {mode}; watchdog {cfg.watchdog_s*1000:.0f} ms, "
-                               f"max step {cfg.max_step_deg} deg, {cfg.max_speed_deg_s} deg/s")
+                               f"re-arm after {cfg.rearm_after_s} s silence, "
+                               f"max step {cfg.max_step_deg} deg, {cfg.max_speed_deg_s} deg/s; "
+                               f"disarmed until /arm_enable")
 
     # ---- ROS side --------------------------------------------------------
     def on_command(self, msg: JointState):
@@ -92,9 +98,21 @@ class ArmDriver(Node):
                 self.safety.estopped = False
                 self.get_logger().warn("E-stop cleared: commands accepted again")
 
+    def on_arm_enable(self, request, response):
+        with self.lock:
+            response.success, response.message = self.safety.rearm(time.monotonic())
+        log = self.get_logger().info if response.success else self.get_logger().warn
+        log(f"/arm_enable: {response.message}")
+        return response
+
     def check_watchdog(self):
         with self.lock:
-            expired = self.safety.watchdog_expired(time.monotonic())
+            now = time.monotonic()
+            expired = self.safety.watchdog_expired(now)
+            disarmed = self.safety.disarm_expired(now)
+        if disarmed:
+            self.get_logger().warn(f"no commands for {self.safety.cfg.rearm_after_s} s: "
+                                   "DISARMED, commands ignored until /arm_enable")
         if expired:
             # Plan section 6.1: stop sending new targets. Each accepted move is bounded by
             # max_step_deg, so the arm finishes at most one small step and holds there.

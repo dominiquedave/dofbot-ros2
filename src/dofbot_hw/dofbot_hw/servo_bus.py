@@ -18,6 +18,10 @@ RAW_MIN, RAW_MAX, SPAN = 900, 3100, 180.0            # servos 1-4, 6
 RAW5_MIN, RAW5_MAX, SPAN5 = 380, 3700, 270.0         # servo 5 (wrist roll)
 READ_SETTLE_S = 0.03       # below this the board returns 0 (not yet latched)
 READ_RETRIES = 3
+# The board silently drops a servo write that follows another too closely: a joint1+joint4 command
+# moved joint1 only (2026-09-30, colour follower). Yahboom avoids it with one write6 transaction or
+# 1-3 ms sleeps. Every write waits until this long after the previous one.
+WRITE_GAP_S = 0.01
 RANGE_TOLERANCE_DEG = 5    # gripper parks ~3 deg past 180; that reading is real
 
 
@@ -58,12 +62,17 @@ class ServoBus:
         import smbus  # imported here so the rest of the module works off-Pi
         self.bus = smbus.SMBus(bus_number)
         self.addr = address
+        self.last_write = 0.0
 
     def write(self, servo_id, deg, time_ms):
         raw = deg_to_raw(servo_id, deg)
         t = max(0, min(int(time_ms), 0xFFFF))
+        wait = self.last_write + WRITE_GAP_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
         self.bus.write_i2c_block_data(
             self.addr, 0x10 + servo_id, [(raw >> 8) & 0xFF, raw & 0xFF, (t >> 8) & 0xFF, t & 0xFF])
+        self.last_write = time.monotonic()
 
     def read(self, servo_id):
         for _ in range(READ_RETRIES):

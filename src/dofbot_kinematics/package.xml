@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>dofbot_kinematics</name>
+  <version>0.1.0</version>
+  <description>Closed-form FK/IK for the DOFBOT 5-DOF arm (laptop side), replacing the vendor's closed IK library.</description>
+  <maintainer email="davedominique024@gmail.com">ddominique</maintainer>
+  <license>MIT</license>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>dofbot_description</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

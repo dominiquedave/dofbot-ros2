@@ -26,11 +26,11 @@ on the laptop+Pi split, not as loose scripts or vendor notebooks. The vendor mat
 | `dofbot_hw` | Pi | ✅ Phase 2 | `Arm_Lib`, `YahboomArm.pyc` servo I/O |
 | `dofbot_description` | laptop | ✅ (no gripper yet) | `dofbot_info/urdf` |
 | `dofbot_camera` | Pi | ✅ Phase 3 | the `cv2.VideoCapture` in every notebook |
-| `dofbot_perception` | laptop (GPU) | ✅ YOLO (Phase 3); color, calibration next | HSV color ID, the perspective/"calibration square" trick, YOLOv4-tiny garbage sorting |
-| `dofbot_kinematics` | laptop | Phase 4 | `libdofbot_kinemarics.so` (closed, aarch64-only, z forced to 0.01, roll = f(reach)) |
+| `dofbot_perception` | laptop (GPU) | ✅ YOLO (Phase 3), color (unit 6); calibration next | HSV color ID, the perspective/"calibration square" trick, YOLOv4-tiny garbage sorting |
+| `dofbot_kinematics` | laptop | ✅ FK/IK + tests (unit 3); drive the arm with it in Phase 4 | `libdofbot_kinemarics.so` (closed, aarch64-only, z forced to 0.01, roll = f(reach)) |
 | `dofbot_moveit_config` | laptop | Phase 5 | `dofbot_config` (MoveIt 1) |
 | `dofbot_gazebo` | laptop | Phase 5-6 | nothing (Yahboom has no simulation) |
-| `dofbot_apps` | laptop | Phase 4+ | the game demos: sorting, stacking, following, snake, gestures |
+| `dofbot_apps` | laptop | ✅ color_follower (unit 6); pick-and-place Phase 4+ | the game demos: sorting, stacking, following, snake, gestures |
 | `dofbot_bringup` | both | as needed | `YahboomArm.pyc` start-up, and today's `arm.sh` |
 
 ## Units: lesson → ROS 2 exercise
@@ -62,5 +62,6 @@ on the laptop+Pi split, not as loose scripts or vendor notebooks. The vendor mat
 
 1. ~~**Phase 3**~~ done 2026-09-29: camera 16 fps, YOLO on GPU, ~30 ms capture -> detection (LAB-NOTES).
    Fix first: cable slack across the wrist (the camera dropped off USB when the arm moved).
-2. **Unit 6**: HSV color detection on the laptop, and the ROS1 color tracker rebuilt on top of it.
-3. **Unit 3**: `dofbot_kinematics` with tests, in parallel (no hardware needed).
+2. ~~**Unit 6**~~ done 2026-09-30: color_detector + color_follower, live-tested (LAB-NOTES).
+3. ~~**Unit 3**~~ done 2026-09-30: dofbot_kinematics, 26 tests.
+4. **Next: unit 7** (camera calibration + table frame in TF), then **unit 8** pick-and-place with the new IK (Phase 4).

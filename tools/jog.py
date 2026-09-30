@@ -4,6 +4,7 @@
     ./ros-laptop.sh "python3 tools/jog.py gripper -20"   # close the gripper a little
     ./ros-laptop.sh "python3 tools/jog.py estop"         # latch the Pi's e-stop
     ./ros-laptop.sh "python3 tools/jog.py clear"         # release it
+    ./ros-laptop.sh "python3 tools/jog.py arm"           # re-arm only (e.g. for color_follower)
 
 Sends ONE command. The Pi still clamps, rate-limits and rejects steps over max_step_deg.
 """
@@ -29,8 +30,12 @@ def main():
         pub.publish(Bool(data=args[0] == "estop"))
         print(f"sent /estop {args[0] == 'estop'}")
         return finish(node)
+    if args == ["arm"]:
+        arm(node)
+        print("armed: commands accepted until the next silence > 2 s")
+        return finish(node)
     if len(args) != 2 or args[0] not in JOINTS:
-        sys.exit(f"usage: jog.py <{'|'.join(JOINTS)}> <delta_deg>  |  jog.py estop|clear")
+        sys.exit(f"usage: jog.py <{'|'.join(JOINTS)}> <delta_deg>  |  jog.py estop|clear|arm")
     joint, delta = args[0], float(args[1])
 
     state = {}

@@ -137,3 +137,40 @@ inference 8.5 ms in the node (pre/post-processing plus the GPU idling between fr
 **capture -> detection median 26 ms, p95 30-40 ms (~30 ms end to end with the clock offset)**.
 Seen: banana 0.62, the figurine as "dog 0.47" (not a COCO class: unit 9 retraining).
 One click: "DOFBOT Vision" (`vision.sh`): camera + detector + rqt_image_view, stops the camera on close.
+
+## 2026-09-30 — Unit 6: colour detection + the ROS1 tracker rebuilt; unit 3 IK
+
+`dofbot_perception/color_detector` (ROS1 vision_lib) + `dofbot_apps/color_follower` (ROS1 TrackingController),
+laptop-side, on /image_raw/compressed and /joint_commands. Run: `ros2 launch dofbot_apps color_follow.launch.py`,
+click the object in the viewer, `tools/jog.py arm`.
+
+Ported with fixes:
+- **Controller law**: ROS1 set an absolute angle (pan = 90 - k*err). With the camera on the arm the error
+  shrinks as it turns, so it settles off-centre. Now incremental (target += k*err), unit-tested to converge.
+- **Hue**: 0..179 in OpenCV (was clamped at 255), and red wraps (h_min > h_max = two inRange calls).
+- **Learning ignores grey and near-black pixels.** A click on a blue package with white lettering learned
+  H 97..167 S>=14 and matched the whole wall (blob 557 px); the retry learned V>=5. Now only S>=60, V>=50
+  pixels vote, 10-90 % trimmed, and a patch with <30 % colour is refused.
+- **Overexposure**: the camera's auto exposure clipped the bananas to white (S ~2, V 255): no colour to learn.
+  backlight_compensation 0, brightness -60, gamma 72 -> banana S 107 -> 187. Applied by the launch file only
+  (darker room; YOLO keeps the defaults).
+
+Directions (look-at pose, bananas, ±5° jogs that returned to start): joint1 +5° -> object +75 px x;
+joint4 +5° -> +69 px y. So pan_sign = tilt_sign = -1, ~0.07 deg/px (~43° horizontal FOV).
+
+**Bug found in dofbot_hw: the servo board drops a write that follows another too closely.** The follower's
+joint1+joint4 commands moved joint1 only; joint4 alone (once or streamed) always moved. Both orders failed
+(the driver sorts by servo id). Fix: `ServoBus.write` waits WRITE_GAP_S = 10 ms after the previous write.
+Retest: joint1+joint4 in one message moved both (19.8 -> 15.8; +2.7/+3.2 for +3/+4).
+
+Live follow, 60 s, bananas static: 115/120 samples within 40 px of centre, settled at (322, 248).
+One tilt overshoot at start (to 10.3°, back to 16.7° in ~6 s): image lags the servo by about one move.
+If it matters, gain 0.4 -> 0.3.
+
+The follower streams its target at 5 Hz even with the object out of view (intended control keeps the
+watchdog quiet) and never calls /arm_enable; a person arms with `tools/jog.py arm`.
+
+Unit 3: `dofbot_kinematics` (built by a sub-agent, reviewed): closed-form FK/IK from the dofbot_description
+URDF, tool point = link5 origin (fingertips). 26 tests incl. an independent URDF-XML chain and PyKDL, 1000-config
+round trips. Findings: straight-down picks can't reach table height inside the servo limits (z=0.02 needs
+pitch -76° at 15 cm, -42° at 30 cm); the link5 collision mesh is offset 0.11 m from its visual (fix before MoveIt).

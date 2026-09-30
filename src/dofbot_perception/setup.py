@@ -20,5 +20,6 @@ setup(
     description="Laptop-side DOFBOT perception on the GPU",
     license="MIT",
     tests_require=["pytest"],
-    entry_points={"console_scripts": ["yolo_detector = dofbot_perception.yolo_detector:main"]},
+    entry_points={"console_scripts": ["yolo_detector = dofbot_perception.yolo_detector:main",
+                                      "color_detector = dofbot_perception.color_detector:main"]},
 )

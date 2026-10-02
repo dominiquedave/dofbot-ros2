@@ -12,3 +12,5 @@ yahboom/*
 !yahboom/COLCON_IGNORE
 # Model weights (downloaded on first run, re-downloadable)
 models/
+# Crash dumps
+core.*

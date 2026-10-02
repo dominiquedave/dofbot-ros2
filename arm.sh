@@ -5,6 +5,7 @@
 #   arm.sh           live VIEW: driver in dry run, reads the real arm and never moves it
 #   arm.sh --live    servos enabled (asks for confirmation first)
 #   arm.sh --gui     no Pi: joint sliders drive the model locally
+#   arm.sh --ghost   live view plus the IK ghost arm (never moves the arm)
 # Log: ~/.cache/dofbot-arm.log
 set -uo pipefail
 WS="$(dirname "$(readlink -f "$0")")"
@@ -19,10 +20,11 @@ fail() { echo "FAILED: $1"; notify-send -u critical -a DOFBOT -i "$ICON" "DOFBOT
 exec >>"$LOG" 2>&1
 echo "=== $(date '+%F %T') arm.sh $*"
 
-MODE=view
+MODE=view; GHOST=
 case "${1:-}" in
   --live) MODE=live ;;
   --gui) exec "$WS/rviz.sh" --gui ;;
+  --ghost) GHOST=--ghost ;;
 esac
 if [ "$MODE" = live ] && ! zenity --question --title="DOFBOT: enable servos?" --width=380 \
     --ok-label="Enable servos" --cancel-label="View only" \
@@ -67,4 +69,4 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$MODE" = live ]; then note "SERVOS LIVE. Opening RViz…"; else note "Live view (dry run: the arm won't move). Opening RViz…"; fi
-"$WS/rviz.sh"
+"$WS/rviz.sh" $GHOST

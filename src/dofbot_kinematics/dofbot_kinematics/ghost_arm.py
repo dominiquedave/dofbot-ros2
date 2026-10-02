@@ -7,6 +7,8 @@
   pub /ghost/status   visualization_msgs/MarkerArray  green halo + label if reachable, red if not
 
 Never publishes /joint_commands: it can't move the real arm.
+Roll is tried as given and half a turn round (a two-finger grasp is the same either way), else
+everything behind the base reads unreachable: reaching back flips the wrist past joint5's limit.
 Each solve is seeded with the previous ghost solution, so dragging stays on one branch (elbow up
 stays elbow up) instead of flipping to whichever solution happens to be closest to home.
 Parameters: pitch (deg; NaN = search from prefer_pitch), prefer_pitch (deg, -90 = straight down),
@@ -95,12 +97,16 @@ class GhostArm(Node):
         x, y, z = self.target
         p = self.p = {k: self.get_parameter(k).value for k in self.p}
         seed = self.seed or self.real
-        if math.isnan(p["pitch"]):
-            pitch, sols = ik_any_pitch(x, y, z, math.radians(p["roll"]), prefer=math.radians(p["prefer_pitch"]),
-                                       seed=seed, tool_offset=p["tool_offset"])
-        else:
-            pitch = math.radians(p["pitch"])
-            sols = ik(x, y, z, pitch, math.radians(p["roll"]), seed=seed, tool_offset=p["tool_offset"])
+        pitch, sols = None, []
+        for roll in (math.radians(p["roll"]), math.radians(p["roll"]) + math.pi):
+            if math.isnan(p["pitch"]):
+                pitch, sols = ik_any_pitch(x, y, z, roll, prefer=math.radians(p["prefer_pitch"]),
+                                           seed=seed, tool_offset=p["tool_offset"])
+            else:
+                pitch = math.radians(p["pitch"])
+                sols = ik(x, y, z, pitch, roll, seed=seed, tool_offset=p["tool_offset"])
+            if sols:
+                break
         if sols:
             self.seed = [float(v) for v in sols[0]]
             label = f"pitch {math.degrees(pitch):.0f} deg | {len(sols)} solution{'s' * (len(sols) > 1)}"

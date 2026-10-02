@@ -31,5 +31,6 @@ def generate_launch_description():
         Node(package="tf2_ros", executable="static_transform_publisher",
              arguments=["--frame-id", "base_link", "--child-frame-id", "ghost/base_link"]),
         Node(package="dofbot_kinematics", executable="ghost_arm", output="screen"),
+        Node(package="dofbot_kinematics", executable="workspace_cloud", output="screen"),
         Node(package="rviz2", executable="rviz2", arguments=["-d", rviz], on_exit=Shutdown()),
     ])

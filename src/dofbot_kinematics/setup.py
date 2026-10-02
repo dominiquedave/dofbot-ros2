@@ -22,5 +22,6 @@ setup(
     license="MIT",
     tests_require=["pytest"],
     entry_points={"console_scripts": ["ik_node = dofbot_kinematics.ik_node:main",
-                                      "ghost_arm = dofbot_kinematics.ghost_arm:main"]},
+                                      "ghost_arm = dofbot_kinematics.ghost_arm:main",
+                                      "workspace_cloud = dofbot_kinematics.workspace_cloud:main"]},
 )

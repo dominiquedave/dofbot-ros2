@@ -1,0 +1,22 @@
+# Intrinsics from unit 7 (2026-10-12): 17 checkerboard shots, RMS 0.43 px, k3 fixed at 0.
+# Regenerate with calibration/calibrate.py --save (see calibration/).
+image_width: 640
+image_height: 480
+camera_name: usb_2.0_camera:_usb_camera
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [959.499513, 0.000000, 310.188005, 0.000000, 965.931686, 278.282302, 0.000000, 0.000000, 1.000000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.421175, 0.187187, -0.001009, 0.003524, 0.000000]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [959.499513, 0.000000, 310.188005, 0.000000, 0.000000, 965.931686, 278.282302, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]

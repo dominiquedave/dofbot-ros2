@@ -7,4 +7,5 @@ v4l2_camera:
     image_size: [640, 480]
     output_encoding: rgb8
     camera_frame_id: camera_link
+    camera_info_url: package://dofbot_camera/config/camera_info_640x480.yaml   # unit 7 calibration
     image_raw.compressed.jpeg_quality: 80   # Wi-Fi bytes vs. detail; see LAB-NOTES Phase 3

@@ -3,6 +3,7 @@ FROM osrf/ros:jazzy-desktop
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-joint-state-publisher-gui \
       ros-jazzy-vision-msgs ros-jazzy-image-transport-plugins ros-jazzy-rqt-image-view \
+      ros-jazzy-camera-calibration \
       python3-pip \
     && rm -rf /var/lib/apt/lists/*
 # Phase 3 perception on the RTX 3070 Ti. numpy<2: ROS Jazzy's Python packages are built against 1.x.

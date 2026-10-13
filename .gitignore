@@ -14,3 +14,5 @@ yahboom/*
 models/
 # Crash dumps
 core.*
+# Unit 7 calibration photos: 32 MB of PNGs, kept locally (calibration/shots/)
+calibration/shots/

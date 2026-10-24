@@ -3,15 +3,18 @@
 
     python3 calibration/marker_preview.py [NAME]
 Draws the marker outline, a centre target box and live edge px / Z. Once the marker centre sits in the
-box and holds still for STEADY_S, it measures (marker_z.measure), prints the result and saves
-shots/NAME.png + NAME_det.png. Keeps running so you can re-measure; close with q or the window's X.
+box and holds still for STEADY_S, it measures (marker_z.measure), prints the result with the arm's servo
+angles and saves shots/NAME_NN.png + _det.png, appending pose + marker pose to shots/marker_log.jsonl
+(the joint/camera pairs topic 5's hand-eye calibration needs). Space = measure again; q or X closes.
 """
+import json
+import math
 import sys
 import time
 import cv2
 import numpy as np
 import rclpy
-from sensor_msgs.msg import CompressedImage
+from sensor_msgs.msg import CompressedImage, JointState
 
 from marker_z import HERE, find, load_cal, measure, report
 
@@ -28,6 +31,10 @@ def main():
     latest = []
     node.create_subscription(CompressedImage, "/image_raw/compressed",
                              lambda m: (latest.clear(), latest.append(m)), 5)
+    joints = {}
+    node.create_subscription(JointState, "/joint_states",
+                             lambda m: joints.update(zip(m.name, m.position)), 10)
+    n_shot = 0
     cv2.namedWindow(WIN, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(WIN, 960, 720)
     prev, still_since, done = None, None, False
@@ -61,11 +68,19 @@ def main():
                     still_since = still_since or time.monotonic()
                     label, colour = ("MEASURED - see terminal" if done else "steady..."), (0, 200, 0)
                     if not done and time.monotonic() - still_since > STEADY_S:
+                        n_shot += 1
+                        shot = f"{name}_{n_shot:02d}"
+                        servo = [round(math.degrees(v) + 90, 1) for v in joints.values()]
+                        print(f"--- {shot}  servo deg {servo or 'unknown (no /joint_states)'}")
                         report(m)
-                        cv2.imwrite(f"{HERE}/shots/{name}.png", img)
+                        cv2.imwrite(f"{HERE}/shots/{shot}.png", img)
                         cv2.drawFrameAxes(vis, K, D, m["rvec"], m["tvec"], 0.05)
-                        cv2.imwrite(f"{HERE}/shots/{name}_det.png", vis)
-                        print(f"saved shots/{name}.png", flush=True)
+                        cv2.imwrite(f"{HERE}/shots/{shot}_det.png", vis)
+                        with open(f"{HERE}/shots/marker_log.jsonl", "a") as f:
+                            f.write(json.dumps(dict(shot=shot, time=time.time(), servo_deg=servo,
+                                                    rvec=m["rvec"].flatten().tolist(),
+                                                    tvec=m["tvec"].flatten().tolist())) + "\n")
+                        print(f"saved shots/{shot}.png", flush=True)
                         done = True
                 cv2.putText(vis, f"edge {m['edge']:.0f} px   Z {m['z_simple'] * 100:.1f} cm",
                             (8, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
@@ -76,6 +91,8 @@ def main():
             cv2.putText(vis, label, (8, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, 2)
             cv2.imshow(WIN, vis)
         key = cv2.waitKey(1) & 0xFF
+        if key == ord(" "):
+            done, still_since = False, None
         if key == ord("q") or cv2.getWindowProperty(WIN, cv2.WND_PROP_VISIBLE) < 1:
             break
     cv2.destroyAllWindows()

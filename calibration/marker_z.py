@@ -14,7 +14,8 @@ import rclpy
 import yaml
 from sensor_msgs.msg import CompressedImage
 
-HERE = "/ws/calibration"
+import os
+HERE = os.path.dirname(os.path.abspath(__file__))
 EDGE_M = 0.100
 
 

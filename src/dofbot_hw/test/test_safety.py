@@ -107,3 +107,49 @@ def test_conversions_round_trip_and_match_vendor():
     assert raw_to_deg(6, 3142) == 180.0                     # parked gripper clamps, not None
     assert raw_to_deg(1, 0) is None
     assert abs(rad_to_deg(deg_to_rad(37.0)) - 37.0) < 1e-9
+
+
+# ---- GripGuard -------------------------------------------------------------
+from dofbot_hw.safety import GripGuard  # noqa: E402
+
+
+def _close_on_cube(g, target, stuck_at, t0=0.0):
+    """Command `target`, then readbacks that climb and stop at `stuck_at`. Returns the hold, if any."""
+    g.filter_command(target, t0)
+    hold = None
+    for k, deg in enumerate([100, 120, 140, stuck_at, stuck_at, stuck_at, stuck_at]):
+        hold = g.on_read(deg, t0 + 0.2 * (k + 1)) or hold
+    return hold
+
+
+def test_grip_stall_holds_just_past_contact():
+    g = GripGuard()
+    assert _close_on_cube(g, 160, 145.5) == 147.5
+
+
+def test_grip_free_close_is_not_a_stall():
+    g = GripGuard()
+    g.filter_command(135, 0.0)
+    assert all(g.on_read(d, 0.2 * k) is None for k, d in enumerate([100, 120, 134.4, 134.6, 134.4], 1))
+
+
+def test_grip_cap_clamps_a_streamed_old_target():
+    g = GripGuard()
+    _close_on_cube(g, 160, 145.5)
+    assert g.filter_command(160, 5.0) == 147.5          # the client keeps streaming 160
+    assert g.on_read(145.5, 5.2) is None                # no repeated stall handling
+
+
+def test_grip_opening_releases_the_cap():
+    g = GripGuard()
+    _close_on_cube(g, 160, 145.5)
+    assert g.filter_command(30, 6.0) == 30
+    assert g.cap is None
+    assert g.filter_command(170, 7.0) == 170            # free to close again (a new object)
+
+
+def test_grip_moving_slowly_toward_target_is_not_a_stall():
+    g = GripGuard()
+    g.filter_command(160, 0.0)
+    assert g.on_read(100, 0.5) is None
+    assert g.on_read(110, 0.7) is None                  # still moving > still_deg per read

@@ -12,3 +12,5 @@ arm_driver:
     watchdog_s: 0.3        # Phase 1 Wi-Fi: p99 53 ms, max 120 ms
     rearm_after_s: 2.0     # longer silences (and start-up) need /arm_enable
     publish_hz: 10.0
+    grip_stall_deg: 4.0        # gripper target this far past a still readback = stalled on an object
+    grip_hold_margin_deg: 2.0  # then hold at readback + this and cap closing commands until it opens

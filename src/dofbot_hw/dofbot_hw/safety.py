@@ -88,3 +88,47 @@ class SafetyFilter:
             self.watchdog_tripped = True
             return True
         return False
+
+
+class GripGuard:
+    """Stops the gripper servo stalling on an object (it buzzes and heats; 2026-11-17 a 160 deg command
+    on a cube stuck at 145.5 rattled the arm). Higher servo degrees = more closed.
+
+    Stall = the commanded target is more than stall_deg past the readback, the readback has moved
+    less than still_deg between two reads, and the target has been unchanged for settle_s. On a stall
+    the gripper is re-commanded to readback + hold_margin_deg (holds the object, no fight), and that
+    angle becomes a cap: later commands that close further are clamped to it, so a client streaming
+    the old target can't restart the stall. Any command that opens past the cap - release_deg clears it.
+    """
+
+    def __init__(self, stall_deg=4.0, still_deg=1.0, settle_s=0.4, hold_margin_deg=2.0, release_deg=8.0):
+        self.stall_deg, self.still_deg, self.settle_s = stall_deg, still_deg, settle_s
+        self.hold_margin_deg, self.release_deg = hold_margin_deg, release_deg
+        self.cap = None
+        self.target = None
+        self.target_t = None
+        self.prev_read = None
+
+    def filter_command(self, deg, now):
+        """Clamp an incoming gripper target to the cap. Returns the target to use."""
+        if self.cap is not None:
+            if deg < self.cap - self.release_deg:
+                self.cap = None                # opening: the object is being released
+            elif deg > self.cap:
+                deg = self.cap
+        if self.target is None or abs(deg - self.target) > 0.5:
+            self.target, self.target_t = deg, now
+        return deg
+
+    def on_read(self, deg, now):
+        """Feed a gripper readback. Returns a new hold target when a stall is detected, else None."""
+        prev, self.prev_read = self.prev_read, deg
+        if self.target is None or prev is None or self.cap is not None:
+            return None
+        stalled = (self.target - deg > self.stall_deg and abs(deg - prev) < self.still_deg
+                   and now - self.target_t >= self.settle_s)
+        if not stalled:
+            return None
+        self.cap = deg + self.hold_margin_deg
+        self.target, self.target_t = self.cap, now
+        return self.cap

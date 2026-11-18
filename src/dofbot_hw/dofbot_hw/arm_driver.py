@@ -19,10 +19,11 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
-from .safety import SafetyConfig, SafetyFilter
+from .safety import GripGuard, SafetyConfig, SafetyFilter
 from .servo_bus import JOINT_NAMES, NAME_TO_ID, SERVO_IDS, ServoBus, deg_to_rad, rad_to_deg
 
 ESTOP_HOLD_MS = 200
+GRIPPER = 6
 
 
 class ArmDriver(Node):
@@ -43,6 +44,8 @@ class ArmDriver(Node):
         )
         publish_hz = self.declare_parameter("publish_hz", 10.0).value
         self.safety = SafetyFilter(cfg)
+        self.grip = GripGuard(stall_deg=self.declare_parameter("grip_stall_deg", 4.0).value,
+                              hold_margin_deg=self.declare_parameter("grip_hold_margin_deg", 2.0).value)
 
         self.bus = ServoBus()
         self.lock = threading.Lock()
@@ -79,6 +82,8 @@ class ArmDriver(Node):
             return self.reject(f"unknown joints {unknown}")
         targets = {NAME_TO_ID[n]: rad_to_deg(p) for n, p in zip(msg.name, msg.position)}
         with self.lock:
+            if GRIPPER in targets:
+                targets[GRIPPER] = self.grip.filter_command(targets[GRIPPER], time.monotonic())
             moves, reason = self.safety.check(targets, time.monotonic(), self.measured, self.last_target)
             if moves is None:
                 return self.reject(reason)
@@ -156,6 +161,13 @@ class ArmDriver(Node):
             if deg is not None:
                 with self.lock:
                     self.measured[sid] = deg
+                    hold = self.grip.on_read(deg, time.monotonic()) if sid == GRIPPER else None
+                    if hold is not None:
+                        self.pending = {**(self.pending or {}), GRIPPER: (hold, 200)}
+                        self.last_target[GRIPPER] = hold
+                if hold is not None:
+                    self.get_logger().warn(f"gripper stalled at {deg:.1f} deg: holding at {hold:.1f} "
+                                           "and capping closing commands until it opens")
 
     def destroy_node(self):
         self.running = False

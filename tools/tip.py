@@ -40,8 +40,12 @@ def main():
     grip = [float(a[5:]) for a in sys.argv[1:] if a.startswith("grip=")]   # grip=135 holds the gripper there
     rclpy.init()
     node = Node("tip")
-    state = {}
-    node.create_subscription(JointState, "/joint_states", lambda m: state.update(zip(m.name, m.position)), 10)
+    state, seen = {}, {}
+
+    def on_state(m):
+        state.update(zip(m.name, m.position))
+        seen.update((n, time.monotonic()) for n in m.name)
+    node.create_subscription(JointState, "/joint_states", on_state, 10)
     pub = node.create_publisher(JointState, "/joint_commands", 10)
     for _ in range(100):
         rclpy.spin_once(node, timeout_sec=0.1)
@@ -49,6 +53,11 @@ def main():
             break
     else:
         sys.exit("no /joint_states or no arm_driver subscriber: is run-arm.sh running?")
+    for _ in range(15):                       # make sure every joint is reporting NOW, not just once
+        rclpy.spin_once(node, timeout_sec=0.1)
+    stale = [j for j in JOINTS if time.monotonic() - seen.get(j, -1e9) > 1.5]
+    if stale:
+        sys.exit(f"no fresh readback for {stale}: a servo stopped answering (bus/cable?); not moving")
     start = [state[j] for j in JOINTS]
     if not args or args[0] == "where":
         print(describe(start))

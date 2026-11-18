@@ -23,6 +23,10 @@ from .safety import GripGuard, SafetyConfig, SafetyFilter
 from .servo_bus import JOINT_NAMES, NAME_TO_ID, SERVO_IDS, ServoBus, deg_to_rad, rad_to_deg
 
 ESTOP_HOLD_MS = 200
+# A servo whose reads fail this many times in a row is "lost": commands are refused and it is left out
+# of /joint_states until it answers again. 2026-11-17 servos 3-6 dropped off the bus (intermittent
+# cable) and the driver kept publishing their last good angles for minutes, so IK planned from fiction.
+LOST_AFTER_READS = 3
 GRIPPER = 6
 
 
@@ -43,6 +47,10 @@ class ArmDriver(Node):
             rearm_after_s=self.declare_parameter("rearm_after_s", d.rearm_after_s).value,
         )
         publish_hz = self.declare_parameter("publish_hz", 10.0).value
+        # Joint calibration: true joint angle = servo reading + offset (servo order 1..6). Applied at this
+        # boundary only, so /joint_states and /joint_commands are in true angles and limits stay in servo deg.
+        offs = self.declare_parameter("joint_offset_deg", [0.0] * 6).value
+        self.offset = {sid: float(offs[i]) for i, sid in enumerate(SERVO_IDS)}
         self.safety = SafetyFilter(cfg)
         self.grip = GripGuard(stall_deg=self.declare_parameter("grip_stall_deg", 4.0).value,
                               hold_margin_deg=self.declare_parameter("grip_hold_margin_deg", 2.0).value)
@@ -53,6 +61,8 @@ class ArmDriver(Node):
         self.last_target = {}   # servo_id -> deg, last accepted
         self.pending = None     # moves waiting for the hardware thread
         self.read_errors = 0
+        self.fails = {sid: 0 for sid in SERVO_IDS}   # consecutive failed reads per servo
+        self.lost = set()
 
         self.state_pub = self.create_publisher(JointState, "/joint_states", 10)
         # Best effort, depth 1: a command that missed its moment is dropped, never replayed.
@@ -80,8 +90,10 @@ class ArmDriver(Node):
         unknown = [n for n in msg.name if n not in NAME_TO_ID]
         if unknown:
             return self.reject(f"unknown joints {unknown}")
-        targets = {NAME_TO_ID[n]: rad_to_deg(p) for n, p in zip(msg.name, msg.position)}
+        targets = {NAME_TO_ID[n]: rad_to_deg(p) - self.offset[NAME_TO_ID[n]] for n, p in zip(msg.name, msg.position)}
         with self.lock:
+            if self.lost:
+                return self.reject(f"servos {sorted(self.lost)} not responding (bus/cable?): refusing to move")
             if GRIPPER in targets:
                 targets[GRIPPER] = self.grip.filter_command(targets[GRIPPER], time.monotonic())
             moves, reason = self.safety.check(targets, time.monotonic(), self.measured, self.last_target)
@@ -125,13 +137,13 @@ class ArmDriver(Node):
 
     def publish_state(self):
         with self.lock:
-            known = sorted(self.measured.items())
+            known = sorted((sid, deg) for sid, deg in self.measured.items() if sid not in self.lost)
         if not known:
             return
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.name = [JOINT_NAMES[sid] for sid, _ in known]
-        msg.position = [deg_to_rad(deg) for _, deg in known]
+        msg.position = [deg_to_rad(deg + self.offset[sid]) for sid, deg in known]
         self.state_pub.publish(msg)
 
     # ---- hardware thread (sole owner of I2C) -----------------------------
@@ -158,6 +170,20 @@ class ArmDriver(Node):
                 deg = None
                 self.read_errors += 1
                 self.get_logger().warn(f"I2C read servo {sid} failed: {e}", throttle_duration_sec=2.0)
+            with self.lock:
+                self.fails[sid] = 0 if deg is not None else self.fails[sid] + 1
+                newly_lost = deg is None and self.fails[sid] == LOST_AFTER_READS
+                back = deg is not None and sid in self.lost
+                if newly_lost:
+                    self.lost.add(sid)
+                    self.pending = None
+                if back:
+                    self.lost.discard(sid)
+            if newly_lost:
+                self.get_logger().error(f"servo {sid} stopped answering ({LOST_AFTER_READS} failed reads): "
+                                        "dropped from /joint_states, all commands refused until it is back")
+            if back:
+                self.get_logger().warn(f"servo {sid} answering again")
             if deg is not None:
                 with self.lock:
                     self.measured[sid] = deg

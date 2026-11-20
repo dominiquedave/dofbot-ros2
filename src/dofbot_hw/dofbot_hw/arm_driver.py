@@ -110,6 +110,7 @@ class ArmDriver(Node):
             if msg.data and not self.safety.estopped:
                 self.safety.estopped = True
                 self.pending = {sid: (deg, ESTOP_HOLD_MS) for sid, deg in self.measured.items()}
+                self.last_target.update(self.measured)   # forget pre-stop targets
                 self.get_logger().error("E-STOP latched: holding current position, commands ignored")
             elif not msg.data and self.safety.estopped:
                 self.safety.estopped = False
@@ -154,8 +155,17 @@ class ArmDriver(Node):
                 moves, self.pending = self.pending, None
             if moves and len(moves) >= 2 and not self.dry_run:
                 with self.lock:
-                    full = {sid: moves[sid][0] if sid in moves else self.last_target.get(sid, self.measured.get(sid))
-                            for sid in SERVO_IDS}
+                    # Servos not in this command keep their last accepted target, but only if it is within one
+                    # safety step of where the servo really is; otherwise hold it where it is (measured). A stale
+                    # target must never be re-sent past the safety filter (e.g. one from before an e-stop).
+                    full = {}
+                    for sid in SERVO_IDS:
+                        if sid in moves:
+                            full[sid] = moves[sid][0]
+                            continue
+                        lt, me = self.last_target.get(sid), self.measured.get(sid)
+                        ok = lt is not None and me is not None and abs(lt - me) <= self.safety.cfg.max_step_deg
+                        full[sid] = lt if ok else me
                 if None not in full.values():
                     try:
                         self.bus.write6(full, max(ms for _, ms in moves.values()))

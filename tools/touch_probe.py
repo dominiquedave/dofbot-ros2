@@ -24,8 +24,9 @@ from sweep import arm, RATE_HZ  # noqa: E402
 
 JOINTS = ("joint1", "joint2", "joint3", "joint4", "joint5", "gripper")
 GRIP_CLOSED = math.radians(175 - 90)
-STEP_MM, START_MM, FLOOR_MM = 2.0, 30.0, -45.0
-CONTACT_MM = 4.0          # growth of (readback - command) that counts as contact
+STEP_MM, START_MM, FLOOR_MM = 1.5, 30.0, -45.0
+CONTACT_MM = 2.0          # growth of (readback - command) that counts as contact (was 4: pushing hard
+                          # enough to strain several servos is the suspected trigger of the bus dropouts)
 SETTLE_S = 0.45           # wait after each step: the board interpolates, joints refresh at ~5 Hz
 STALE_S = 1.5            # a joint not reported for this long is not trusted (driver drops lost servos)
 LOG = os.path.join(HERE, "../calibration/shots/touch_log.jsonl")

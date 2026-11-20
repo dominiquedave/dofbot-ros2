@@ -74,6 +74,22 @@ class ServoBus:
             self.addr, 0x10 + servo_id, [(raw >> 8) & 0xFF, raw & 0xFF, (t >> 8) & 0xFF, t & 0xFF])
         self.last_write = time.monotonic()
 
+    def write6(self, degs, time_ms):
+        """All six servos in ONE board transaction (Yahboom Arm_serial_servo_write6: time to 0x1E, then
+        12 position bytes to 0x1D). Six separate writes per command at 10 Hz is 6x the traffic on the
+        servo bus, the suspect for servos 3-6 dropping off mid-move (2026-11-19). degs: {id: deg} for 1..6."""
+        t = max(0, min(int(time_ms), 0xFFFF))
+        data = []
+        for sid in SERVO_IDS:
+            raw = deg_to_raw(sid, degs[sid])
+            data += [(raw >> 8) & 0xFF, raw & 0xFF]
+        wait = self.last_write + WRITE_GAP_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self.bus.write_i2c_block_data(self.addr, 0x1E, [(t >> 8) & 0xFF, t & 0xFF])
+        self.bus.write_i2c_block_data(self.addr, 0x1D, data)
+        self.last_write = time.monotonic()
+
     def read(self, servo_id):
         for _ in range(READ_RETRIES):
             self.bus.write_byte_data(self.addr, 0x30 + servo_id, 0x00)

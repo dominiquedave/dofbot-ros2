@@ -152,6 +152,16 @@ class ArmDriver(Node):
         while self.running:
             with self.lock:
                 moves, self.pending = self.pending, None
+            if moves and len(moves) >= 2 and not self.dry_run:
+                with self.lock:
+                    full = {sid: moves[sid][0] if sid in moves else self.last_target.get(sid, self.measured.get(sid))
+                            for sid in SERVO_IDS}
+                if None not in full.values():
+                    try:
+                        self.bus.write6(full, max(ms for _, ms in moves.values()))
+                    except OSError as e:
+                        self.get_logger().error(f"I2C write6 failed: {e}")
+                    continue
             if moves:
                 for sid, (deg, ms) in sorted(moves.items()):
                     if self.dry_run:

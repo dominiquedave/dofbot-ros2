@@ -1,0 +1,19 @@
+T_tool_camera:
+- - 0.999699
+  - 0.024124
+  - -0.004383
+  - -0.033231
+- - -0.023851
+  - 0.998242
+  - 0.054252
+  - -0.035663
+- - 0.005684
+  - -0.054131
+  - 0.998518
+  - -0.145597
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+note: camera optical frame in the tool (link5) frame, from the ArUco lock + fingertip
+  touch-off at look pose servos [90.3, 122.3, 4.9, -1.8, 89.7, 29.9], 2026-11-19

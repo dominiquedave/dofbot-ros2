@@ -1,6 +1,6 @@
-# Touch-off of the ArUco marker centre with the fingertip (unit 7, 2026-11-17). Readback (measured) servo
-# angles, not the command: the arm sagged ~20 mm at this reach. Gap under the fingertips judged ~2-3 mm.
-servos_deg: [89.5, 22.5, 59.9, 53.8, 89.7, 29.9]
-tip_base_mm: [1.9, 292.9, 2.6]
-marker_centre_base_mm: [1.9, 292.9, 0.0]   # table taken as z = 0 (the base stands on it)
-yaw_note: page squared by eye, marker +Y pointing away from the base (~= base +y); not touch-verified
+# Touch-off of the ArUco marker centre (2026-11-19, page moved closer). Closed fingertip hovering just
+# above the paper, steered onto the centre by the user (camera-mount estimate was -30, 212: ~36 mm off).
+servos_deg: [88.2, 54.4, 31.9, 31.8, 89.7, 174.9]
+tip_base_mm: [6.3, 219.3, 8.4]
+marker_centre_base_mm: [6.3, 219.3, 0.0]   # table taken as z = 0
+yaw_note: page squared by eye; camera estimate says marker +Y is 0.5 deg from base +y

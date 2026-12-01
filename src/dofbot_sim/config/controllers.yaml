@@ -19,8 +19,10 @@ arm_controller:
     use_sim_time: true
     joints: [joint1, joint2, joint3, joint4, joint5]
 
-# gz_ros2_control drives "position" joints as velocity = gain * error. The default gain 0.1 makes a
-# 1 rad error close at 0.1 rad/s, so the arm lagged its commands and the 20-deg step guard tripped.
+# gz_ros2_control drives "position" joints as velocity = gain * error * update_rate (100 Hz here), so the
+# effective gain is 100x the number below. 0.5 -> 50/s, a ~20 ms time constant. 2026-12-01 lesson: 30
+# (effective 3000/s) overshot every tick and buzzed every joint +-0.3 deg at the 1 rad/s velocity limit.
+# The original "lag" with the default 0.1 was really the sim running at 0.45x real time (mesh collisions).
 gz_ros_control:
   ros__parameters:
-    position_proportional_gain: 30.0   # time constant ~33 ms
+    position_proportional_gain: 0.5

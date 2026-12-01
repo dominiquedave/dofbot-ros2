@@ -12,3 +12,7 @@ RUN pip install --no-cache-dir --break-system-packages "numpy<2" \
     && pip install --no-cache-dir --break-system-packages "numpy<2" ultralytics
 # Model weights download into the workspace (mounted at /ws), not the image.
 ENV YOLO_CONFIG_DIR=/ws/models/.ultralytics
+# Simulation (2026-12-01): Gazebo Harmonic + ros2_control, so arm work can continue while the servos rest.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-jazzy-ros-gz ros-jazzy-gz-ros2-control ros-jazzy-ros2-controllers ros-jazzy-xacro \
+    && rm -rf /var/lib/apt/lists/*

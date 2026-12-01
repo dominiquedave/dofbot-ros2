@@ -34,8 +34,8 @@ def nodes(context):
     headless = LaunchConfiguration("headless").perform(context) == "true"
     # Texture paths in the world must be absolute: fill them in and run a temporary copy.
     worlds = os.path.join(sim, "worlds")
-    world = os.path.join(tempfile.gettempdir(), "dofbot_table.sdf")
-    with open(os.path.join(worlds, "table.sdf")) as f, open(world, "w") as out:
+    fd, world = tempfile.mkstemp(prefix="dofbot_table_", suffix=".sdf")   # unique, owner-only
+    with open(os.path.join(worlds, "table.sdf")) as f, os.fdopen(fd, "w") as out:
         out.write(f.read().replace("@WORLDS@", worlds))
     gz_args = f"-r {'-s --headless-rendering ' if headless else ''}{world}"
 

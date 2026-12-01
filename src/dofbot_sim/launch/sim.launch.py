@@ -55,7 +55,7 @@ def nodes(context):
         Node(package="dofbot_sim", executable="sim_camera", output="screen"),
         Node(package="controller_manager", executable="spawner",
              arguments=["joint_state_broadcaster", "--controller-ros-args", "-r /joint_states:=/sim/joint_states"]),
-        Node(package="controller_manager", executable="spawner", arguments=["arm_controller"]),
+        Node(package="controller_manager", executable="spawner", arguments=["arm_controller", "gripper_controller"]),
         Node(package="dofbot_sim", executable="sim_driver", output="screen"),
         Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
              arguments=["-d", os.path.join(desc, "rviz", "dofbot.rviz")]),

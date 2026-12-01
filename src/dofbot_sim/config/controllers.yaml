@@ -9,6 +9,8 @@ controller_manager:
       type: joint_state_broadcaster/JointStateBroadcaster
     arm_controller:
       type: position_controllers/JointGroupPositionController
+    gripper_controller:
+      type: position_controllers/JointGroupPositionController
 
 joint_state_broadcaster:
   ros__parameters:
@@ -18,6 +20,11 @@ arm_controller:
   ros__parameters:
     use_sim_time: true
     joints: [joint1, joint2, joint3, joint4, joint5]
+
+gripper_controller:
+  ros__parameters:
+    use_sim_time: true
+    joints: [finger_left_joint, finger_right_joint]   # each = half the gap (dofbot_sim/gripper.py)
 
 # gz_ros2_control drives "position" joints as velocity = gain * error * update_rate (100 Hz here), so the
 # effective gain is 100x the number below. 0.5 -> 50/s, a ~20 ms time constant. 2026-12-01 lesson: 30

@@ -14,7 +14,10 @@ joint's current setpoint, and a new command replaces the old ramp mid-flight. Th
 100 Hz to ros2_control's position controller. (A trajectory controller was tried first: each command
 restarted a curve ending at zero velocity, so a 10 Hz stream never caught up.)
 
-The gripper has no fingers in the URDF yet, so it is a virtual joint ramped the same way.
+Gripper: the servo-6 angle is ramped the same way, mapped to a finger gap (gripper.py) and sent to two
+force-limited sliding fingers; the readback comes back from where the fingers really are. So a finger
+blocked by the cube stops while the target runs on, as on the real arm, and the real GripGuard (same
+code and parameters as the Pi) catches the stall and holds just past contact.
 """
 import time
 
@@ -25,8 +28,10 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Float64MultiArray
 from std_srvs.srv import Trigger
 
-from dofbot_hw.safety import SafetyConfig, SafetyFilter
+from dofbot_hw.safety import GripGuard, SafetyConfig, SafetyFilter
 from dofbot_hw.servo_bus import JOINT_NAMES, NAME_TO_ID, SERVO_IDS, deg_to_rad, rad_to_deg
+
+from .gripper import FINGER_JOINTS, deg_from_gap, gap_from_deg
 
 ESTOP_HOLD_MS = 200
 GRIPPER = 6
@@ -48,12 +53,16 @@ class SimDriver(Node):
             rearm_after_s=self.declare_parameter("rearm_after_s", d.rearm_after_s).value,
         )
         self.safety = SafetyFilter(cfg)
-        self.measured = {GRIPPER: float(self.declare_parameter("gripper_start_deg", 30.0).value)}
+        self.grip = GripGuard(stall_deg=self.declare_parameter("grip_stall_deg", 4.0).value,
+                              hold_margin_deg=self.declare_parameter("grip_hold_margin_deg", 2.0).value)
+        self.measured = {}
+        self.fingers = {}
         self.last_target = {}
         self.ramps = {}         # servo_id -> (start_deg, target_deg, t0, duration_s)
         self.setpoint = {}      # servo_id -> deg, what the "servo" is currently aiming at
 
         self.cmd_pub = self.create_publisher(Float64MultiArray, "/arm_controller/commands", 10)
+        self.grip_pub = self.create_publisher(Float64MultiArray, "/gripper_controller/commands", 10)
         self.state_pub = self.create_publisher(JointState, "/joint_states", 10)
         self.create_subscription(JointState, "/sim/joint_states", self.on_sim_state, 10)
         self.create_subscription(JointState, "/joint_commands", self.on_command, qos_profile_sensor_data)
@@ -62,6 +71,7 @@ class SimDriver(Node):
         self.create_timer(0.1, self.publish_state)
         self.create_timer(0.01, self.step_servos)
         self.create_timer(0.05, self.check_watchdog)
+        self.create_timer(0.2, self.check_grip)   # the real driver reads the gripper at ~5 Hz
         self.get_logger().info(f"SIM arm_driver up: watchdog {cfg.watchdog_s*1000:.0f} ms, "
                                f"max step {cfg.max_step_deg} deg, {cfg.max_speed_deg_s} deg/s; "
                                "disarmed until /arm_enable")
@@ -71,6 +81,10 @@ class SimDriver(Node):
         for name, pos in zip(msg.name, msg.position):
             if name in NAME_TO_ID:
                 self.measured[NAME_TO_ID[name]] = rad_to_deg(pos)
+            elif name in FINGER_JOINTS:
+                self.fingers[name] = pos
+        if len(self.fingers) == len(FINGER_JOINTS):
+            self.measured[GRIPPER] = deg_from_gap(sum(self.fingers.values()))
 
     def send(self, moves):
         now = time.monotonic()
@@ -91,8 +105,19 @@ class SimDriver(Node):
                 self.setpoint[sid] = start + f * (target - start)
                 if f >= 1.0:
                     del self.ramps[sid]
-        self.measured[GRIPPER] = self.setpoint[GRIPPER]   # virtual gripper: perfect tracking
         self.cmd_pub.publish(Float64MultiArray(data=[deg_to_rad(self.setpoint[s]) for s in SERVO_IDS if s != GRIPPER]))
+        half = gap_from_deg(self.setpoint[GRIPPER]) / 2
+        self.grip_pub.publish(Float64MultiArray(data=[half, half]))
+
+    def check_grip(self):
+        if GRIPPER not in self.measured:
+            return
+        hold = self.grip.on_read(self.measured[GRIPPER], time.monotonic())
+        if hold is not None:
+            self.send({GRIPPER: (hold, 200)})
+            self.last_target[GRIPPER] = hold
+            self.get_logger().warn(f"gripper stalled at {self.measured[GRIPPER]:.1f} deg: holding at {hold:.1f} "
+                                   "and capping closing commands until it opens")
 
     # ---- ROS side (mirrors arm_driver) --------------------------------------
     def on_command(self, msg: JointState):
@@ -102,6 +127,8 @@ class SimDriver(Node):
         if unknown:
             return self.reject(f"unknown joints {unknown}")
         targets = {NAME_TO_ID[n]: rad_to_deg(p) for n, p in zip(msg.name, msg.position)}
+        if GRIPPER in targets:
+            targets[GRIPPER] = self.grip.filter_command(targets[GRIPPER], time.monotonic())
         moves, reason = self.safety.check(targets, time.monotonic(), self.measured, self.last_target)
         if moves is None:
             return self.reject(reason)

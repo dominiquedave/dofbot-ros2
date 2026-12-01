@@ -3,10 +3,13 @@
 Adds what Gazebo needs and RViz never did:
   - a `world` link with base_link bolted to it (otherwise the arm falls over),
   - <inertial> on every link (sdformat drops massless links, and physics needs mass),
-  - a <ros2_control> block plus the gz_ros2_control plugin that loads controllers.yaml.
+  - a <ros2_control> block plus the gz_ros2_control plugin that loads controllers.yaml,
+  - two finger pads with contact physics (gripper.py) and a camera sensor.
 """
 import math
 import re
+
+from .gripper import FINGER_JOINTS, finger_urdf, gap_from_deg
 
 # Rough masses (kg); the whole arm weighs ~1.3 kg with the base heaviest. Position control holds
 # joints regardless, so these only shape how gravity and motion feel, not where the arm goes.
@@ -21,11 +24,12 @@ def _inertial(mass):
 
 
 def _ros2_control(controllers_yaml, initial):
+    initial = {**{j: gap_from_deg(30.0) / 2 for j in FINGER_JOINTS}, **initial}   # start fully open
     joints = "".join(
         f'<joint name="{j}"><command_interface name="position"/>'
         f'<state_interface name="position"><param name="initial_value">{initial.get(j, 0.0)}</param>'
         f'</state_interface><state_interface name="velocity"/></joint>'
-        for j in ARM_JOINTS)
+        for j in ARM_JOINTS + FINGER_JOINTS)
     return (
         '<ros2_control name="GazeboSimSystem" type="system">'
         '<hardware><plugin>gz_ros2_control/GazeboSimSystem</plugin></hardware>'
@@ -74,8 +78,8 @@ def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None
     """initial: {joint: rad} start pose (URDF convention, 0 = servo 90).
 
     collisions=False drops the arm's STL collision meshes: colliding full meshes ran Gazebo at 0.45x
-    real time (2026-12-01), and a position-controlled arm doesn't need them. Grasping will add simple
-    box collisions on the fingers only.
+    real time (2026-12-01), and a position-controlled arm doesn't need them. Only the finger pads
+    collide (with the cube and the table).
     """
     # Geared hobby servos don't swing freely; without damping the base drifted ~3 deg during start-up,
     # before the controllers took hold.
@@ -88,7 +92,7 @@ def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None
             raise ValueError(f"link {link} not found in URDF")
     anchor = ('<link name="world"/><joint name="world_to_base" type="fixed">'
               '<parent link="world"/><child link="base_link"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>')
-    extra = anchor + _ros2_control(controllers_yaml, initial or {})
+    extra = anchor + finger_urdf() + _ros2_control(controllers_yaml, initial or {})
     if camera:   # (T_tool_cam 4x4, K row-major 9)
         extra += _camera(*camera)
     return urdf.replace("</robot>", extra + "</robot>")

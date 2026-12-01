@@ -5,6 +5,7 @@ Adds what Gazebo needs and RViz never did:
   - <inertial> on every link (sdformat drops massless links, and physics needs mass),
   - a <ros2_control> block plus the gz_ros2_control plugin that loads controllers.yaml.
 """
+import math
 import re
 
 # Rough masses (kg); the whole arm weighs ~1.3 kg with the base heaviest. Position control holds
@@ -33,7 +34,43 @@ def _ros2_control(controllers_yaml, initial):
         f'<parameters>{controllers_yaml}</parameters></plugin></gazebo>')
 
 
-def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False):
+# Camera: rendered wider than the real 640x480 by MARGIN px each side, distortion-free, then warped
+# through the real lens model by sim_camera (OpenCV's model, exactly the one the tools undo).
+# The real image's corners undistort to at most ~31 px outside the frame, so 40 is enough.
+REAL_W, REAL_H, MARGIN = 640, 480, 40
+
+
+def _rpy(R):
+    """ZYX roll/pitch/yaw of a 3x3 rotation (nested lists)."""
+    return (math.atan2(R[2][1], R[2][2]), -math.asin(max(-1.0, min(1.0, R[2][0]))), math.atan2(R[1][0], R[0][0]))
+
+
+def _camera(T_tool_cam, K):
+    """Gazebo camera sensor on link5. T_tool_cam is the *optical* frame (z forward, x right, y down);
+    a Gazebo camera looks along its +x with z up, so rotate by R_opt_gz (columns = gz axes in optical)."""
+    R_opt_gz = [[0, -1, 0], [0, 0, -1], [1, 0, 0]]
+    R = [[sum(T_tool_cam[i][k] * R_opt_gz[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    x, y, z = (T_tool_cam[i][3] for i in range(3))
+    r, p, yw = _rpy(R)
+    fx, fy, cx, cy = K[0], K[4], K[2] + MARGIN, K[5] + MARGIN
+    w, h = REAL_W + 2 * MARGIN, REAL_H + 2 * MARGIN
+    # Optical frame in TF too, so RViz shows where the camera is and frame_id resolves.
+    ro, po, yo = _rpy(T_tool_cam)
+    frame = ('<link name="camera_optical_frame"/><joint name="camera_optical_joint" type="fixed">'
+             f'<parent link="link5"/><child link="camera_optical_frame"/>'
+             f'<origin xyz="{x} {y} {z}" rpy="{ro} {po} {yo}"/></joint>')
+    return frame + (
+        f'<gazebo reference="link5"><sensor name="camera" type="camera">'
+        f'<pose>{x} {y} {z} {r} {p} {yw}</pose><always_on>1</always_on><update_rate>15</update_rate>'
+        '<topic>sim/camera/image</topic><gz_frame_id>camera_optical_frame</gz_frame_id>'
+        f'<camera><horizontal_fov>{2 * math.atan(w / 2 / fx)}</horizontal_fov>'
+        f'<image><width>{w}</width><height>{h}</height><format>R8G8B8</format></image>'
+        '<clip><near>0.02</near><far>5</far></clip>'
+        f'<lens><intrinsics><fx>{fx}</fx><fy>{fy}</fy><cx>{cx}</cx><cy>{cy}</cy><s>0</s></intrinsics></lens>'
+        '</camera></sensor></gazebo>')
+
+
+def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None):
     """initial: {joint: rad} start pose (URDF convention, 0 = servo 90).
 
     collisions=False drops the arm's STL collision meshes: colliding full meshes ran Gazebo at 0.45x
@@ -52,4 +89,6 @@ def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False):
     anchor = ('<link name="world"/><joint name="world_to_base" type="fixed">'
               '<parent link="world"/><child link="base_link"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>')
     extra = anchor + _ros2_control(controllers_yaml, initial or {})
+    if camera:   # (T_tool_cam 4x4, K row-major 9)
+        extra += _camera(*camera)
     return urdf.replace("</robot>", extra + "</robot>")

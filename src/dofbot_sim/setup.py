@@ -10,9 +10,10 @@ setup(
         ("share/dofbot_sim", ["package.xml"]),
         ("share/dofbot_sim/launch", glob("launch/*.py")),
         ("share/dofbot_sim/config", glob("config/*")),
-        ("share/dofbot_sim/worlds", glob("worlds/*.sdf")),
+        ("share/dofbot_sim/worlds", glob("worlds/*.sdf") + glob("worlds/*.png")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    entry_points={"console_scripts": ["sim_driver = dofbot_sim.sim_driver:main"]},
+    entry_points={"console_scripts": ["sim_driver = dofbot_sim.sim_driver:main",
+                                      "sim_camera = dofbot_sim.sim_camera:main"]},
 )

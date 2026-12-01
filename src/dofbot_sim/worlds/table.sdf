@@ -42,5 +42,43 @@
         </visual>
       </link>
     </model>
+
+    <!-- The printed ArUco page (DICT_4X4_50 id 0, 100 mm marker, white margin). Placed so the near look
+         pose (servos 90 123 5 -2 90 30) sees all of it; that pose's image centre hits base (-30, 280) mm. -->
+    <model name="aruco_page">
+      <static>true</static>
+      <pose>-0.05 0.29 0.00025 0 0 1.5708</pose>   <!-- yaw: marker +y along base +y, like the real page -->
+      <link name="page">
+        <visual name="v">
+          <geometry><box><size>0.14 0.14 0.0005</size></box></geometry>
+          <material>
+            <diffuse>1 1 1 1</diffuse>
+            <pbr><metal><albedo_map>@WORLDS@/aruco_4x4_id0_140mm.png</albedo_map><roughness>0.9</roughness></metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- A Yahboom 30 mm block, to the right of the page (base +x), bottom-right of the look pose's view. -->
+    <model name="red_cube">
+      <pose>0.03 0.21 0.015 0 0 0</pose>
+      <link name="cube">
+        <inertial>
+          <mass>0.02</mass>
+          <inertia><ixx>3e-6</ixx><iyy>3e-6</iyy><izz>3e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+        </inertial>
+        <collision name="c">
+          <geometry><box><size>0.03 0.03 0.03</size></box></geometry>
+          <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>
+        </collision>
+        <visual name="v">
+          <geometry><box><size>0.03 0.03 0.03</size></box></geometry>
+          <material>
+            <ambient>0.8 0.05 0.05 1</ambient>
+            <diffuse>0.8 0.05 0.05 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
   </world>
 </sdf>

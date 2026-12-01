@@ -52,9 +52,11 @@ class SimCamera(Node):
                                d=D.tolist(), k=K.ravel().tolist(),
                                r=calib["rectification_matrix"]["data"], p=calib["projection_matrix"]["data"])
         self.bridge = CvBridge()
-        self.raw_pub = self.create_publisher(Image, "/image_raw", qos_profile_sensor_data)
-        self.jpg_pub = self.create_publisher(CompressedImage, "/image_raw/compressed", qos_profile_sensor_data)
-        self.info_pub = self.create_publisher(CameraInfo, "/camera_info", qos_profile_sensor_data)
+        # Reliable, depth 5, like the Pi's usb_cam: serves both reliable subscribers (table_probe.py) and
+        # best-effort ones (the detectors). Best-effort here left reliable subscribers with nothing.
+        self.raw_pub = self.create_publisher(Image, "/image_raw", 5)
+        self.jpg_pub = self.create_publisher(CompressedImage, "/image_raw/compressed", 5)
+        self.info_pub = self.create_publisher(CameraInfo, "/camera_info", 5)
         self.create_subscription(Image, "/sim/camera/image", self.on_image, qos_profile_sensor_data)
         self.get_logger().info("sim camera: real 640x480 intrinsics + distortion, JPEG on /image_raw/compressed")
 

@@ -23,10 +23,10 @@ def _inertial(mass):
             f'<inertia ixx="{i}" ixy="0" ixz="0" iyy="{i}" iyz="0" izz="{i}"/></inertial>')
 
 
-def _ros2_control(controllers_yaml, initial):
+def _ros2_control(controllers_yaml, initial, torque_joints=()):
     initial = {**{j: gap_from_deg(30.0) / 2 for j in FINGER_JOINTS}, **initial}   # start fully open
     joints = "".join(
-        f'<joint name="{j}"><command_interface name="position"/>'
+        f'<joint name="{j}"><command_interface name="{"effort" if j in torque_joints else "position"}"/>'
         f'<state_interface name="position"><param name="initial_value">{initial.get(j, 0.0)}</param>'
         f'</state_interface><state_interface name="velocity"/></joint>'
         for j in ARM_JOINTS + FINGER_JOINTS)
@@ -74,7 +74,14 @@ def _camera(T_tool_cam, K):
         '</camera></sensor></gazebo>')
 
 
-def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None):
+# Torque lab (labs/pid): joints driven by raw torque instead of a position servo. A hobby servo stalls at
+# ~15 kg.cm = 1.5 N.m; light damping stands in for gearbox friction (1.0 would overdamp everything:
+# the arm's ~0.02 kg.m^2 about the shoulder would settle in ~20 ms on damping alone).
+TORQUE_LIMIT_NM = 1.5
+TORQUE_DAMPING = 0.02
+
+
+def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None, torque_joints=()):
     """initial: {joint: rad} start pose (URDF convention, 0 = servo 90).
 
     collisions=False drops the arm's STL collision meshes: colliding full meshes ran Gazebo at 0.45x
@@ -84,6 +91,14 @@ def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None
     # Geared hobby servos don't swing freely; without damping the base drifted ~3 deg during start-up,
     # before the controllers took hold.
     urdf = re.sub(r'(<joint\s+name="joint\d"\s+type="revolute"\s*>)', r'\1<dynamics damping="1.0" friction="0.1"/>', urdf)
+    for j in torque_joints:
+        block = re.search(rf'<joint\s+name="{j}".*?</joint>', urdf, flags=re.S).group(0)
+        new = re.sub(r'damping="[^"]*"', f'damping="{TORQUE_DAMPING}"', block)
+        new = re.sub(r'effort="[^"]*"', f'effort="{TORQUE_LIMIT_NM}"', new)
+        # The URDF's 1 rad/s velocity cap clipped every move into a straight 57 deg/s ramp; a hobby servo's
+        # motor does ~0.16 s/60 deg (~6.5 rad/s) unloaded.
+        new = re.sub(r'velocity="[^"]*"', 'velocity="6.5"', new)
+        urdf = urdf.replace(block, new)
     if not collisions:
         urdf = re.sub(r"<collision>.*?</collision>", "", urdf, flags=re.S)
     for link, mass in MASS.items():
@@ -92,7 +107,7 @@ def sim_urdf(urdf, controllers_yaml, initial=None, collisions=False, camera=None
             raise ValueError(f"link {link} not found in URDF")
     anchor = ('<link name="world"/><joint name="world_to_base" type="fixed">'
               '<parent link="world"/><child link="base_link"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>')
-    extra = anchor + finger_urdf() + _ros2_control(controllers_yaml, initial or {})
+    extra = anchor + finger_urdf() + _ros2_control(controllers_yaml, initial or {}, torque_joints)
     if camera:   # (T_tool_cam 4x4, K row-major 9)
         extra += _camera(*camera)
     return urdf.replace("</robot>", extra + "</robot>")

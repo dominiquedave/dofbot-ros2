@@ -3,6 +3,7 @@
   ros2 launch dofbot_sim sim.launch.py               # Gazebo window + RViz
   ros2 launch dofbot_sim sim.launch.py rviz:=false
   ros2 launch dofbot_sim sim.launch.py headless:=true # physics only (no Gazebo window)
+  ros2 launch dofbot_sim sim.launch.py lab:=torque     # shoulder on raw torque for labs/pid (no sim_driver)
 
 Then drive it exactly like the real arm, e.g. python3 tools/goto.py 90 123 5 -2 90 30.
 Don't run this while the real arm_driver is up on the same ROS_DOMAIN_ID: both would own /joint_states.
@@ -29,8 +30,10 @@ def nodes(context):
     mount = yaml.safe_load(open(os.path.join(sim, "config", "camera_mount.yaml")))["T_tool_camera"]
     K = yaml.safe_load(open(os.path.join(get_package_share_directory("dofbot_camera"), "config",
                                          "camera_info_640x480.yaml")))["camera_matrix"]["data"]
+    lab = LaunchConfiguration("lab").perform(context) == "torque"
+    controllers = os.path.join(sim, "config", "controllers_torque_lab.yaml" if lab else "controllers.yaml")
     with open(os.path.join(desc, "urdf", "dofbot.urdf")) as f:
-        urdf = sim_urdf(f.read(), os.path.join(sim, "config", "controllers.yaml"), camera=(mount, K))
+        urdf = sim_urdf(f.read(), controllers, camera=(mount, K), torque_joints=("joint2",) if lab else ())
     headless = LaunchConfiguration("headless").perform(context) == "true"
     # Texture paths in the world must be absolute: fill them in and run a temporary copy.
     worlds = os.path.join(sim, "worlds")
@@ -55,8 +58,10 @@ def nodes(context):
         Node(package="dofbot_sim", executable="sim_camera", output="screen"),
         Node(package="controller_manager", executable="spawner",
              arguments=["joint_state_broadcaster", "--controller-ros-args", "-r /joint_states:=/sim/joint_states"]),
-        Node(package="controller_manager", executable="spawner", arguments=["arm_controller", "gripper_controller"]),
-        Node(package="dofbot_sim", executable="sim_driver", output="screen"),
+        *([Node(package="controller_manager", executable="spawner",
+                arguments=["hold_controller", "shoulder_effort_controller"])] if lab else
+          [Node(package="controller_manager", executable="spawner", arguments=["arm_controller", "gripper_controller"]),
+           Node(package="dofbot_sim", executable="sim_driver", output="screen")]),
         Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
              arguments=["-d", os.path.join(desc, "rviz", "dofbot.rviz")]),
     ]
@@ -66,5 +71,6 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("rviz", default_value="true"),
         DeclareLaunchArgument("headless", default_value="false"),
+        DeclareLaunchArgument("lab", default_value="", description="torque = shoulder on raw torque (labs/pid)"),
         OpaqueFunction(function=nodes),
     ])

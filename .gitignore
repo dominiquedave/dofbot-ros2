@@ -17,3 +17,4 @@ core.*
 # Unit 7 calibration photos: 32 MB of PNGs, kept locally (calibration/shots/)
 calibration/shots/
 tools/.tip_last.json
+labs/pid/runs/

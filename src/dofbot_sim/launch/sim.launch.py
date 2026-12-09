@@ -15,12 +15,20 @@ import yaml
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 from dofbot_sim.sim_urdf import sim_urdf
+
+
+# Gazebo's viewer opens far from the arm. Once the GUI is up, move its camera here (same pose as ./sim.sh view).
+VIEW_POSE = ("pose: {position: {x: 0.6, y: 0.6, z: 0.45}, orientation: {x: 0.15622985705189124 "
+             "y: 0.06471252563850328 z: -0.9105743365364627 w: 0.3771722397422858}}")
+FRAME_ARM = ("for i in $(seq 60); do gz service -s /gui/move_to/pose --reqtype gz.msgs.GUICamera "
+             f"--reptype gz.msgs.Boolean --timeout 1000 --req '{VIEW_POSE}' 2>/dev/null | grep -q true "
+             "&& exit 0; sleep 1; done; echo 'could not frame the arm: run ./sim.sh view'")
 
 
 def nodes(context):
@@ -62,6 +70,7 @@ def nodes(context):
                 arguments=["hold_controller", "shoulder_effort_controller"])] if lab else
           [Node(package="controller_manager", executable="spawner", arguments=["arm_controller", "gripper_controller"]),
            Node(package="dofbot_sim", executable="sim_driver", output="screen")]),
+        *([] if headless else [ExecuteProcess(cmd=["bash", "-c", FRAME_ARM], output="screen")]),
         Node(package="rviz2", executable="rviz2", condition=IfCondition(LaunchConfiguration("rviz")),
              arguments=["-d", os.path.join(desc, "rviz", "dofbot.rviz")]),
     ]

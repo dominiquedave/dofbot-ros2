@@ -4,6 +4,7 @@
     ... --start 20 --target 60      step in degrees (0 = straight up, + = leaning forward)
     ... --i-limit 0.5               passed to your PID as i_limit
     ... --pid-file labs/pid/pid_v2.py   test another version of your controller
+    ... --slow 0.2                  5x slow motion, to watch the step in Gazebo (results unchanged)
 
 1. Hold --start for --hold seconds (your PID gets the arm there and steady).
 2. Step the target to --target and record --record seconds (no reset: the integral carries over).
@@ -17,6 +18,7 @@ import csv
 import importlib.util
 import math
 import os
+import subprocess
 import time
 
 import matplotlib
@@ -37,6 +39,16 @@ def load_pid(path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.PID
+
+
+def set_speed(rtf):
+    """Run Gazebo at rtf x real time (e.g. 0.2 = slow motion to watch). The test runs on sim time, so results don't change."""
+    req = f"max_step_size: 0.001, real_time_factor: {rtf}"
+    r = subprocess.run(["gz", "service", "-s", "/world/dofbot_table/set_physics", "--reqtype", "gz.msgs.Physics",
+                        "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", req],
+                       capture_output=True, text=True)
+    if "true" not in r.stdout:
+        print(f"warning: could not set sim speed to {rtf}x ({r.stdout.strip() or r.stderr.strip()})")
 
 
 def metrics(t, y, start, target):
@@ -66,6 +78,7 @@ def main():
     ap.add_argument("--target", type=float, default=60.0)
     ap.add_argument("--hold", type=float, default=3.0)
     ap.add_argument("--record", type=float, default=4.0)
+    ap.add_argument("--slow", type=float, default=1.0, help="sim speed, e.g. 0.2 = 5x slow motion to watch in Gazebo")
     ap.add_argument("--pid-file", default=os.path.join(HERE, "pid.py"))
     a = ap.parse_args()
 
@@ -94,10 +107,17 @@ def main():
         log.append((t, math.degrees(m.position[i]), math.degrees(tgt), asked, applied))
 
     node.create_subscription(JointState, "/sim/joint_states", on_state, 50)
-    wall0 = time.time()
-    while (not log or log[-1][0] < a.hold + a.record) and time.time() - wall0 < 3 * (a.hold + a.record) + 10:
-        rclpy.spin_once(node, timeout_sec=0.1)
-    tau_pub.publish(Float64MultiArray(data=[0.0]))
+    if a.slow != 1.0:
+        set_speed(a.slow)
+    try:
+        wall0 = time.time()
+        while (not log or log[-1][0] < a.hold + a.record) and \
+                time.time() - wall0 < 3 * (a.hold + a.record) / min(a.slow, 1.0) + 10:
+            rclpy.spin_once(node, timeout_sec=0.1)
+        tau_pub.publish(Float64MultiArray(data=[0.0]))
+    finally:
+        if a.slow != 1.0:
+            set_speed(1.0)
     rclpy.shutdown()
     if not log:
         raise SystemExit("no /sim/joint_states: is the torque lab running? (./sim.sh torque)")

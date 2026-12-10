@@ -1,1 +1,2 @@
 {"when": "2026-12-10 20:43", "label": "cold-baseline", "moves_ok": 40, "moves_asked": 40, "speed": 20.0, "elapsed_s": 116.9, "dropouts": 0, "events": []}
+{"when": "2026-12-10 21:34", "label": "warm-loaded-after-cooldown", "moves_ok": 160, "moves_asked": 160, "speed": 20.0, "elapsed_s": 579.0, "dropouts": 0, "events": []}

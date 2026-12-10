@@ -5,7 +5,7 @@
 
 For the Yahboom support thread (servos 3-6 drop off the bus). Run the same test before and after each
 hardware change (cable swap, servos 4-6 unplugged) so the counts compare. All poses keep the arm upright
-(shoulder 80-100) so a frozen joint can't drive the tip into the table.
+(fingertip >= 81 mm above the table) so a frozen joint can't drive the tip into the table.
 
 Dropout = a joint vanishes from /joint_states (arm_driver marks a servo lost after 3 failed reads and stops
 publishing it). The test then stops commanding, waits up to --wait s for the bus to come back, re-arms and
@@ -26,12 +26,32 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JOINTS = ("joint1", "joint2", "joint3", "joint4", "joint5", "gripper")
 SERVO_ID = dict(zip(JOINTS, range(1, 7)))
 RATE_HZ = 10.0
-# Servo degrees: base, shoulder, elbow, wrist pitch, wrist roll, gripper. Upright, free air, every servo moves.
+# Servo degrees: base, shoulder, elbow, wrist pitch, wrist roll, gripper. Every servo moves on most legs.
+# Upright leans 10 deg (shoulder 80): exactly vertical leaves the shoulder gears unloaded and it teeters in
+# the backlash. The look pose and the 45-deg reaches load servos 2-4 like real work does. FK-checked: the
+# fingertip stays >= 81 mm above the table along every leg (the lowest point is the look pose itself).
 POSES = [
-    (90, 90, 90, 90, 90, 90),
-    (60, 90, 65, 65, 60, 60),
-    (120, 100, 75, 110, 120, 120),
-    (90, 80, 110, 70, 90, 60),
+    (90, 80, 90, 90, 90, 90),        # near upright, tip z 452
+    (90, 123, 5, -2, 90, 30),        # near look pose, tip z 81
+    (90, 80, 90, 90, 90, 90),
+    (70, 45, 80, 85, 60, 60),        # reach left-forward, tip z 307
+    (90, 40, 80, 80, 90, 90),        # reach forward, longest lever, tip z 267
+    (110, 50, 85, 80, 120, 120),     # reach right-forward, tip z 337
+    (90, 123, 5, -2, 90, 30),
+    (90, 40, 80, 80, 90, 90),
+]
+# --set low: hover over the table 23-30 cm out, like the grasp approaches where dropouts used to hit (longest,
+# most horizontal lever on servos 2-3). IK hovers at z 80-100 mm, FK-checked >= 80 mm on every leg; FK has
+# read up to ~20 mm high on the real arm, so the real clearance is ~60 mm.
+LOW_POSES = [
+    (90, 123, 5, -2, 90, 30),        # look pose
+    (90, 60, 61, 8, 90, 60),         # hover (0, 230, 80) mm
+    (90, 80, 90, 90, 90, 90),        # near upright
+    (77, 38, 88, 10, 60, 90),        # hover (60, 260, 80)
+    (102, 45, 73, 24, 120, 120),     # hover (-60, 270, 90)
+    (90, 123, 5, -2, 90, 30),
+    (90, 36, 80, 33, 90, 90),        # hover (0, 300, 100), furthest out
+    (90, 80, 90, 90, 90, 90),
 ]
 
 
@@ -40,9 +60,11 @@ def main():
     ap.add_argument("--moves", type=int, default=40)
     ap.add_argument("--speed", type=float, default=20.0, help="deg/s for the joint that moves furthest")
     ap.add_argument("--wait", type=float, default=15.0, help="s to wait for a lost servo to come back")
+    ap.add_argument("--set", choices=("mixed", "low"), default="mixed", help="low = grasp-like hovers")
     ap.add_argument("--label", default="", help="what changed, e.g. cold-baseline, cable-swapped")
     a = ap.parse_args()
 
+    poses = LOW_POSES if a.set == "low" else POSES
     rclpy.init()
     node = Node("bus_test")
     state = {"pos": {}, "names": set(), "t": 0.0}
@@ -82,7 +104,7 @@ def main():
     events, t_start, moves_done = [], time.monotonic(), 0
     print(f"bus test '{a.label}': {a.moves} moves at {a.speed} deg/s")
     for k in range(a.moves):
-        target = [math.radians(d - 90) for d in POSES[(k + 1) % len(POSES)]]
+        target = [math.radians(d - 90) for d in poses[(k + 1) % len(poses)]]
         start = [state["pos"][j] for j in JOINTS]
         span = max(abs(t - s) for t, s in zip(target, start))
         n = max(1, math.ceil(math.degrees(span) / (a.speed / RATE_HZ)))

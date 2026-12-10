@@ -41,16 +41,17 @@ POSES = [
     (90, 40, 80, 80, 90, 90),
 ]
 # --set low: hover over the table 23-30 cm out, like the grasp approaches where dropouts used to hit (longest,
-# most horizontal lever on servos 2-3). IK hovers at z 80-100 mm, FK-checked >= 80 mm on every leg; FK has
-# read up to ~20 mm high on the real arm, so the real clearance is ~60 mm.
+# most horizontal lever on servos 2-3). IK hovers at z 55-70 mm (an inch lower than the first try, at the
+# user's request), FK-checked >= 55 mm on every leg; FK has read up to ~20 mm high on the real arm, so the
+# real clearance is ~35 mm. Run it slow (--speed 10): a dropout is only detected ~1 s late.
 LOW_POSES = [
     (90, 123, 5, -2, 90, 30),        # look pose
-    (90, 60, 61, 8, 90, 60),         # hover (0, 230, 80) mm
+    (90, 49, 69, 6, 90, 60),         # hover (0, 230, 55) mm
     (90, 80, 90, 90, 90, 90),        # near upright
-    (77, 38, 88, 10, 60, 90),        # hover (60, 260, 80)
-    (102, 45, 73, 24, 120, 120),     # hover (-60, 270, 90)
+    (77, 37, 76, 19, 60, 90),        # hover (60, 260, 55)
+    (102, 39, 70, 27, 120, 120),     # hover (-60, 270, 60)
     (90, 123, 5, -2, 90, 30),
-    (90, 36, 80, 33, 90, 90),        # hover (0, 300, 100), furthest out
+    (90, 30, 80, 34, 90, 90),        # hover (0, 300, 70), furthest out
     (90, 80, 90, 90, 90, 90),
 ]
 

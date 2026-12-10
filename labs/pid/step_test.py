@@ -106,6 +106,11 @@ def main():
         hold_pub.publish(Float64MultiArray(data=[0.0, 0.0, 0.0, 0.0, FINGER_OPEN, FINGER_OPEN]))
         log.append((t, math.degrees(m.position[i]), math.degrees(tgt), asked, applied))
 
+    # Don't start the clock (or the integral) until the torque topic is connected, or the first
+    # commands are dropped while the PID keeps integrating an error the motor never acted on.
+    wait0 = time.time()
+    while tau_pub.get_subscription_count() == 0 and time.time() - wait0 < 10:
+        rclpy.spin_once(node, timeout_sec=0.1)
     node.create_subscription(JointState, "/sim/joint_states", on_state, 50)
     if a.slow != 1.0:
         set_speed(a.slow)

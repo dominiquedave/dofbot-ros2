@@ -1,0 +1,4 @@
+X3 UAV model by OpenRobotics (authors Carlos Aguero, Cole Biesemeyer), from Gazebo Fuel:
+https://app.gazebosim.org/OpenRobotics/fuel/models/X3%20UAV
+License: Creative Commons Attribution 4.0 International, http://creativecommons.org/licenses/by/4.0/
+Changes: mesh URIs point at the local meshes/ folder; unused meshes removed.

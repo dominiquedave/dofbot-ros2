@@ -5,6 +5,8 @@
     ... --i-limit 0.5               passed to your PID as i_limit
     ... --pid-file labs/pid/pid_v2.py   test another version of your controller
     ... --slow 0.2                  5x slow motion, to watch the step in Gazebo (results unchanged)
+    ... --start -40 --target 60 --park 0   then return to 0 (home), hold --park-time s, and FREEZE the sim
+                                    there so the arm doesn't fall over once your PID stops (next run unfreezes)
 
 1. Hold --start for --hold seconds (your PID gets the arm there and steady).
 2. Step the target to --target and record --record seconds (no reset: the integral carries over).
@@ -51,6 +53,15 @@ def set_speed(rtf):
         print(f"warning: could not set sim speed to {rtf}x ({r.stdout.strip() or r.stderr.strip()})")
 
 
+def set_paused(paused):
+    """Freeze (or unfreeze) Gazebo's physics: a frozen arm stays where it is with no controller running."""
+    r = subprocess.run(["gz", "service", "-s", "/world/dofbot_table/control", "--reqtype", "gz.msgs.WorldControl",
+                        "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", f"pause: {str(paused).lower()}"],
+                       capture_output=True, text=True)
+    if "true" not in r.stdout:
+        print(f"warning: could not {'pause' if paused else 'unpause'} the sim ({r.stdout.strip() or r.stderr.strip()})")
+
+
 def metrics(t, y, start, target):
     """Classic step metrics on the step phase. Angles in degrees, t in s from the step."""
     S = target - start
@@ -78,6 +89,8 @@ def main():
     ap.add_argument("--target", type=float, default=60.0)
     ap.add_argument("--hold", type=float, default=3.0)
     ap.add_argument("--record", type=float, default=4.0)
+    ap.add_argument("--park", type=float, default=None, help="after the step, go to this angle (deg), hold, then freeze the sim")
+    ap.add_argument("--park-time", type=float, default=3.0)
     ap.add_argument("--slow", type=float, default=1.0, help="sim speed, e.g. 0.2 = 5x slow motion to watch in Gazebo")
     ap.add_argument("--pid-file", default=os.path.join(HERE, "pid.py"))
     a = ap.parse_args()
@@ -88,6 +101,9 @@ def main():
     tau_pub = node.create_publisher(Float64MultiArray, "/shoulder_effort_controller/commands", 10)
     hold_pub = node.create_publisher(Float64MultiArray, "/hold_controller/commands", 10)
     log, state = [], {"t0": None, "prev": None}
+    end_step = a.hold + a.record
+    end_all = end_step + (a.park_time if a.park is not None else 0.0)
+    set_paused(False)   # a previous --park run leaves the sim frozen
 
     def on_state(m):
         if "joint2" not in m.name:
@@ -99,7 +115,7 @@ def main():
         t = ts - state["t0"]
         dt = 0.01 if state["prev"] is None else max(1e-4, ts - state["prev"])
         state["prev"] = ts
-        tgt = math.radians(a.start if t < a.hold else a.target)
+        tgt = math.radians(a.start if t < a.hold else a.target if t < end_step or a.park is None else a.park)
         asked = float(pid.update(tgt, m.position[i], m.velocity[i] if m.velocity else 0.0, dt))
         applied = max(-U_LIMIT, min(U_LIMIT, asked)) if math.isfinite(asked) else 0.0
         tau_pub.publish(Float64MultiArray(data=[applied]))
@@ -116,10 +132,14 @@ def main():
         set_speed(a.slow)
     try:
         wall0 = time.time()
-        while (not log or log[-1][0] < a.hold + a.record) and \
-                time.time() - wall0 < 3 * (a.hold + a.record) / min(a.slow, 1.0) + 10:
+        while (not log or log[-1][0] < end_all) and \
+                time.time() - wall0 < 3 * end_all / min(a.slow, 1.0) + 10:
             rclpy.spin_once(node, timeout_sec=0.1)
-        tau_pub.publish(Float64MultiArray(data=[0.0]))
+        if a.park is not None:
+            set_paused(True)
+            print(f"parked at {log[-1][1]:.1f} deg (asked {a.park:.0f}); sim frozen until the next run")
+        else:
+            tau_pub.publish(Float64MultiArray(data=[0.0]))
     finally:
         if a.slow != 1.0:
             set_speed(1.0)
@@ -128,11 +148,11 @@ def main():
         raise SystemExit("no /sim/joint_states: is the torque lab running? (./sim.sh torque)")
 
     L = np.array(log)
-    step = L[:, 0] >= a.hold
+    step = (L[:, 0] >= a.hold) & (L[:, 0] < end_step)
     ts, ys = L[step, 0] - a.hold, L[step, 1]
     m = metrics(ts, ys, a.start, a.target)
     sat = float(np.mean(np.abs(L[step, 3]) > U_LIMIT + 1e-9) * 100)
-    held = L[(L[:, 0] > a.hold - 0.5) & ~step, 1]
+    held = L[(L[:, 0] > a.hold - 0.5) & (L[:, 0] < a.hold), 1]
     print(f"hold phase : ended at {held.mean():.2f} deg (asked {a.start:.0f})" if len(held) else "hold phase: no data")
     print(f"step {a.start:.0f} -> {a.target:.0f} deg | rise {m['rise_s']:.3f} s | overshoot {m['overshoot_pct']:.1f} % | "
           f"settle(2%) {m['settle_s']:.3f} s | steady-state error {m['ss_error_deg']:+.2f} deg | "

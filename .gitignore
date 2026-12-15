@@ -18,3 +18,4 @@ core.*
 calibration/shots/
 tools/.tip_last.json
 labs/pid/runs/
+labs/drone/runs/

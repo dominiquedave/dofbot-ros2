@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--elbow", type=float, default=90.0)
     ap.add_argument("--wrist", type=float, default=90.0)
     ap.add_argument("--settle", type=float, default=2.0)
+    ap.add_argument("--trace", type=float, default=0.0, help="print the sag every TRACE s while settling")
     ap.add_argument("--speed", type=float, default=10.0, help="deg/s")
     a = ap.parse_args()
     angles = [float(x) for x in a.angles.split(",")]
@@ -60,7 +61,7 @@ def main():
             rclpy.spin_once(node, timeout_sec=0)
             time.sleep(max(0.0, t0 + i / RATE_HZ - time.monotonic()))
 
-    def hold(servos, seconds):
+    def hold(servos, seconds, trace=0.0):
         """Keep re-sending the pose at 10 Hz while waiting: the driver disarms after ~2 s of silence."""
         pos, xs = [math.radians(d - 90) for d in servos], []
         t0 = time.monotonic()
@@ -71,6 +72,8 @@ def main():
             while time.monotonic() < t0 + i / RATE_HZ:
                 rclpy.spin_once(node, timeout_sec=0.02)
             xs.append(math.degrees(state["joint2"]) + 90)
+            if trace and i % round(trace * RATE_HZ) == 0:
+                print(f"    t {i / RATE_HZ:5.1f} s  sag {servos[1] - xs[-1]:+5.2f} deg", flush=True)
         return sum(xs) / len(xs)
 
     arm(node)
@@ -80,7 +83,7 @@ def main():
         for s2 in angles:
             pose = [90, s2, a.elbow, a.wrist, 90, gripper]
             go(pose)
-            hold(pose, a.settle)
+            hold(pose, a.settle, a.trace)
             meas = hold(pose, 1.0)
             asked, got = 90 - s2, 90 - meas          # joint degrees from vertical, forward positive
             rows.append((a.elbow, a.wrist, s2, round(meas, 2), round(got - asked, 2)))

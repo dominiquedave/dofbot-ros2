@@ -12,7 +12,8 @@
 3. Freeze the sim, so the drone stays in the air for you to look at (the next run resets it).
 4. Report rise time, overshoot, settling time, steady-state error and thrust saturation; save a plot to
    labs/drone/runs/ and a line to labs/drone/runs/runs.csv.
-Thrust -> rotor speed: each rotor makes kT * w^2 newtons, so all four at speed w = sqrt(T / (4 kT)).
+Thrust -> rotor speed: each rotor makes kT * w^2 newtons. The total is shared equally, plus small zero-sum
+differences that keep the drone level (level_split); your controller only handles height.
 The loop runs on every odometry message (100 Hz, simulation time), one sample of delay.
 """
 import argparse
@@ -40,6 +41,9 @@ K_T = 8.54858e-06        # N/(rad/s)^2 per rotor, motorConstant in world.sdf
 W_MAX = 800.0            # rad/s, maxRotVelocity in world.sdf
 U_MAX = 4 * K_T * W_MAX ** 2   # 21.9 N
 MASS, G = 1.52, 9.81
+ROTOR_XY = [(0.13, -0.22), (-0.13, 0.20), (0.13, 0.22), (-0.13, -0.20)]   # m, from the X3 model
+IXX, IYY = 0.0348, 0.07  # kg m^2
+LEVEL_WN = 6.0           # rad/s, bandwidth of the levelling loop below
 
 
 def load_controller(path):
@@ -75,6 +79,27 @@ def world_vz_and_tilt(m):
     return r20 * v.x + r21 * v.y + r22 * v.z, math.degrees(math.acos(max(-1.0, min(1.0, r22))))
 
 
+def level_split(total, m):
+    """Per-rotor thrusts (N): `total` shared equally, plus small differences that keep the drone level.
+
+    Four equal rotors have nothing holding them level, so any tiny tilt grows until the drone falls over
+    (47 deg after ~10 s, 2026-12-30). This autopilot-style loop fixes that. The differences always sum to zero
+    and shrink to fit the rotor limits, so the total is exactly what the height controller asked for.
+    """
+    q, rate = m.pose.orientation, m.twist.angular    # rates are in the body frame
+    r20 = 2 * (q.x * q.z - q.w * q.y)                # about -pitch
+    r21 = 2 * (q.y * q.z + q.w * q.x)                # about +roll
+    tx = -IXX * (LEVEL_WN ** 2 * r21 + 2 * LEVEL_WN * rate.x)
+    ty = -IYY * (-LEVEL_WN ** 2 * r20 + 2 * LEVEL_WN * rate.y)
+    sxx = sum(x * x for x, _ in ROTOR_XY)
+    syy = sum(y * y for _, y in ROTOR_XY)
+    diff = [tx * y / syy - ty * x / sxx for x, y in ROTOR_XY]
+    room = min(total, U_MAX - total) / 4
+    big = max(abs(d) for d in diff)
+    k = min(1.0, room / big) if big > 0 else 0.0
+    return [max(0.0, total / 4 + k * d) for d in diff]
+
+
 def metrics(t, y, start, target):
     S = target - start
     frac = (y - start) / S
@@ -105,6 +130,8 @@ def main():
     ap.add_argument("--slow", type=float, default=1.0, help="sim speed, e.g. 0.2 = 5x slow motion")
     ap.add_argument("--open-loop", type=float, default=None, help="constant thrust in N instead of your controller")
     ap.add_argument("--pid-file", default=os.path.join(HERE, "altitude_pid.py"))
+    ap.add_argument("--payload", type=float, default=0.0,
+                    help="kg on board, for the plot only (your controller is not told); load it with ./sim.sh drone KG")
     a = ap.parse_args()
 
     ctrl = None if a.open_loop is not None else load_controller(a.pid_file)(a.kp, a.ki, a.kd, a.i_limit, U_MAX)
@@ -128,9 +155,8 @@ def main():
             tgt = a.start if t < a.hold else a.target
             asked = a.open_loop if ctrl is None else float(ctrl.update(tgt, z, vz, dt))
             given = max(0.0, min(U_MAX, asked)) if math.isfinite(asked) else 0.0
-            w = math.sqrt(given / (4 * K_T))
             msg = Actuators()
-            msg.velocity.extend([w, w, w, w])
+            msg.velocity.extend([math.sqrt(f / K_T) for f in level_split(given, m)])
             pub.publish(msg)
             log.append((t, z, tgt, asked, given))
 
@@ -167,6 +193,7 @@ def main():
     held = L[(L[:, 0] > a.hold - 0.5) & ~step, 1]
     print(f"frozen at {L[-1, 1]:.2f} m (the next run resets the world)")
     print(f"hold phase : ended at {held.mean():.3f} m (asked {a.start:g})" if len(held) else "hold phase: no data")
+    print(f"max tilt {state['max_tilt']:.2f} deg")
     print(f"step {a.start:g} -> {a.target:g} m | rise {m['rise_s']:.3f} s | overshoot {m['overshoot_pct']:.1f} % | "
           f"settle(2%) {m['settle_s']:.3f} s | steady-state error {m['ss_error_m']:+.3f} m | "
           f"thrust saturated {sat:.0f} % of the time")
@@ -175,6 +202,8 @@ def main():
 
     os.makedirs(os.path.join(HERE, "runs"), exist_ok=True)
     label = f"open{a.open_loop:g}N" if ctrl is None else f"kp{a.kp:g}_ki{a.ki:g}_kd{a.kd:g}"
+    if a.payload:
+        label += f"_load{a.payload:g}kg"
     tag = f"{time.strftime('%m%d-%H%M%S')}_{label}"
     fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, figsize=(9, 6))
     ax1.plot(L[:, 0], L[:, 2], "k--", lw=1, label="target")
@@ -186,7 +215,7 @@ def main():
     ax1.legend(loc="lower right")
     ax2.plot(L[:, 0], L[:, 3], color="0.6", lw=1, label="your controller asked")
     ax2.plot(L[:, 0], L[:, 4], lw=1.4, label="rotors gave")
-    ax2.axhline(MASS * G, color="g", lw=0.8, ls="--", label="m·g")
+    ax2.axhline((MASS + a.payload) * G, color="g", lw=0.8, ls="--", label="m·g")
     for s in (0.0, U_MAX):
         ax2.axhline(s, color="r", lw=0.8, ls=":")
     ax2.set_ylabel("thrust (N)")

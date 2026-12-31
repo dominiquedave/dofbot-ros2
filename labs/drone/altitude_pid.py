@@ -20,4 +20,12 @@ class AltitudePID:
     def update(self, target, z, vz, dt):
         """Return the total thrust (N) to hold the drone at height `target` (m)."""
         # TODO: your control law (and the feedforward you worked out).
-        return 0.0
+        error= target-z
+        thrust= self.kp * error
+        if abs(error) < 0.3:
+            self.integral+=error * dt *self.ki
+        feedforward= 1.52 * 9.81
+        self.integral = max(-self.i_limit, min(self.i_limit, self.integral))
+
+        return thrust - (self.kd *vz) + feedforward + self.integral
+
